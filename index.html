@@ -2067,15 +2067,9 @@ tr:hover {
   /* Keep the normal dashboard document flow for Organization, Personal and other accounts. */
   #overviewDashboard { min-width: 0; }
 
-  /* Flex ordering is deliberately isolated to Savings Group only. */
-  #overviewDashboard[data-account-type="savings_group"] {
-    display: flex !important;
-    flex-direction: column !important;
-  }
-  #overviewDashboard[data-account-type="savings_group"] > .dashboard-header { order: 0 !important; }
-  #overviewDashboard[data-account-type="savings_group"] > #mainAccountStats { order: 1 !important; }
-  #overviewDashboard[data-account-type="savings_group"] > .mobile-dashboard-launcher { order: 2 !important; }
-
+  /* Do not set display:flex on the overview root: showDashboard() must be able
+     to hide this entire section with .hidden when another dashboard is opened.
+     Physical DOM order already places Savings Group summary before the tiles. */
   /* Savings Group native summary is physically placed as a direct child above Mini Apps. */
   #overviewDashboard[data-account-type="savings_group"] > #mainAccountStats { display: none !important; }
   #overviewDashboard[data-account-type="savings_group"] > #savingsOverviewStats {
@@ -2084,11 +2078,7 @@ tr:hover {
     gap: 9px !important;
     width: 100% !important;
     margin: 0 0 14px !important;
-    order: 1 !important;
   }
-  #overviewDashboard[data-account-type="savings_group"] > .mobile-dashboard-launcher { order: 2 !important; }
-  #overviewDashboard[data-account-type="savings_group"] > #savingsOverviewSection { order: 3 !important; }
-  #overviewDashboard[data-account-type="savings_group"] > #pendingTransactionsSection { order: 4 !important; }
 
   /* Compact square tiles; keep Premium icon and label sizes unchanged. */
   #overviewDashboard .mobile-dashboard-launcher {
