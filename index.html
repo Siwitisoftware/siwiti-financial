@@ -4363,7 +4363,7 @@ tr:hover {
 
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz1O0kOb6_6xy3WSDPX7qMVdAY6vLaVo4lhV_bOnXoAp9osJY1NHvwEflElvtva84kM/exec";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw0wY_LifB8GJQVLDl6UovcdIOZpz8BXJU8aGl83XxNQdASQnRXZjShD9mAU2rPeVsuig/exec";
     
     // Item 2: "fetch" yenye "timeout" - inatumika badala ya "fetch" ya kawaida kila
     // mahali panapowasiliana na "server". Kwenye mtandao hafifu (2G n.k), "fetch" ya
@@ -4376,7 +4376,14 @@ tr:hover {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
       const opts = Object.assign({}, options, { signal: controller.signal });
-      return fetch(url, opts).finally(() => clearTimeout(timeoutId)).then(res => {
+      return fetch(url, opts).catch(err => {
+        if (err && (err.name === 'AbortError' || /signal is aborted|aborted without reason/i.test(String(err.message || '')))) {
+          const timeoutError = new Error('Muda wa kusubiri majibu ya huduma umeisha. Tafadhali angalia hali ya mtandao kisha ujaribu tena.');
+          timeoutError.name = 'RequestTimeoutError';
+          throw timeoutError;
+        }
+        throw err;
+      }).finally(() => clearTimeout(timeoutId)).then(res => {
         // Item: Ukaguzi wa "Plan" (kituo kimoja kikuu) - "clone" ya jibu
         // inatumika kuchungulia bila kuathiri "res.json()" ya kawaida
         // itakayoitwa na "function" iliyoita hii - kila mahali kunaendelea
@@ -20949,23 +20956,30 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // Function to update account type display
 function updateAccountTypeDisplay() {
-  const currentType = currentAccountType === 'personal' ? 'Binafsi' : 'Shirika';
+  const labels = {
+    personal: 'Akaunti Binafsi',
+    organization: 'Shirika/Kikundi (Mchango na Matumizi)',
+    savings_group: 'Shirika/Kikundi (Akiba, Hisa na Mikopo)'
+  };
   const changeButton = document.getElementById('changeAccountTypeBtn');
   const typeText = document.getElementById('currentAccountTypeText');
-  
   if (typeText) {
-    typeText.textContent = currentType;
-    typeText.className = currentAccountType === 'personal' ? 
-      'status-badge status-active' : 'status-badge status-completed';
+    typeText.textContent = labels[currentAccountType] || 'Shirika/Kikundi';
+    typeText.className = currentAccountType === 'personal' ? 'status-badge status-active' : 'status-badge status-completed';
   }
-  
   if (changeButton) {
     if (currentAccountType === 'personal') {
       changeButton.innerHTML = '<i class="fas fa-building"></i> Badili Akaunti kuwa ya Shirika';
       changeButton.className = 'btn btn-warning';
+      changeButton.style.display = '';
+      changeButton.disabled = false;
+    } else if (currentAccountType === 'organization') {
+      changeButton.innerHTML = '<i class="fas fa-piggy-bank"></i> Badili kuwa Akiba, Hisa na Mikopo';
+      changeButton.className = 'btn btn-warning';
+      changeButton.style.display = '';
+      changeButton.disabled = false;
     } else {
-      changeButton.innerHTML = '<i class="fas fa-user"></i> Badili Akaunti kuwa Binafsi';
-      changeButton.className = 'btn btn-primary';
+      changeButton.style.display = 'none';
     }
   }
 }
@@ -20973,40 +20987,46 @@ function updateAccountTypeDisplay() {
 // Function to show confirmation for account type change
 function showAccountTypeChangeConfirmation() {
   const password = document.getElementById('confirmPasswordChange').value;
-  
   if (!password) {
     Notiflix.Notify.failure('Tafadhali weka nenosiri lako kuthibitisha');
     return;
   }
-  
-  const newAccountType = currentAccountType === 'personal' ? 'organization' : 'personal';
-  const newTypeName = newAccountType === 'personal' ? 'Binafsi' : 'Shirika';
-  const currentTypeName = currentAccountType === 'personal' ? 'Binafsi' : 'Shirika';
-  
+
+  let newAccountType;
+  let currentTypeName;
+  let newTypeName;
+  if (currentAccountType === 'personal') {
+    newAccountType = 'organization';
+    currentTypeName = 'Akaunti Binafsi';
+    newTypeName = 'Shirika/Kikundi (Mchango na Matumizi)';
+  } else if (currentAccountType === 'organization') {
+    newAccountType = 'savings_group';
+    currentTypeName = 'Shirika/Kikundi (Mchango na Matumizi)';
+    newTypeName = 'Shirika/Kikundi (Akiba, Hisa na Mikopo)';
+  } else {
+    Notiflix.Notify.warning('Aina hii ya akaunti haihitaji kubadilishwa kupitia sehemu hii.');
+    return;
+  }
+
+  const isSavingsConversion = currentAccountType === 'organization' && newAccountType === 'savings_group';
+  const confirmHtml = isSavingsConversion
+    ? `Una uhakika unataka kubadilisha akaunti hii kuwa <strong>${newTypeName}</strong>?<br><br>
+       <strong>Data zifuatazo zitalindwa na kubaki kama zilivyo:</strong><br>
+       • Wanachama wote na taarifa zao<br>
+       • Michango yote na historia ya miamala<br>
+       • Majina, namba za simu na taarifa nyingine za wanachama<br>
+       • Jina la Shirika/Kikundi na mipangilio iliyopo<br><br>
+       Mfumo utaongeza sehemu za Akiba, Hisa na Mikopo bila kufuta au kuandika upya rekodi zilizopo.<br><br>
+       <span style="color:#198754;font-weight:bold">Mabadiliko haya yameundwa kuhifadhi data zilizopo.</span>`
+    : `Una uhakika unataka kubadilisha akaunti kutoka ${currentTypeName} hadi ${newTypeName}?`;
+
   Notiflix.Confirm.show(
-    `Badilisha Akaunti kutoka ${currentTypeName} hadi ${newTypeName}`,
-    `Una uhakika kabisa unataka kubadilisha aina ya akaunti?<br><br>
-    <strong>Hii itabadilisha:</strong><br>
-    • Muundo wa database yako<br>
-    • Kategoria za miamala<br>
-    • Orodha ya wanachama (kwa shirika tu)<br>
-    • Mipangilio ya kiongozi (kwa shirika tu)<br><br>
-    <strong>Haitabadilisha:</strong><br>
-    • Historia yako ya miamala (itatumika kwa muundo mpya)<br>
-    • Taarifa za msingi za akaunti yako<br><br>
-    <span style="color: #f39c12; font-weight: bold;">
-      ⚠️ Kitendo hiki hakiwezi kutenduliwa!
-    </span>`,
-    `Ndio, Badili kuwa ${newTypeName}`,
-    'Hapana, Acha',
-    function() {
-      changeAccountType(newAccountType, password);
-    },
-    {
-      titleColor: '#f39c12',
-      okButtonBackground: '#f39c12',
-      width: '500px'
-    }
+    'Thibitisha Mabadiliko ya Aina ya Akaunti',
+    confirmHtml,
+    'Endelea',
+    'Ghairi',
+    function() { changeAccountType(newAccountType, password); },
+    { titleColor:'#f39c12', okButtonBackground:'#f39c12', width:'540px' }
   );
 }
 
@@ -21051,10 +21071,8 @@ function changeAccountType(newAccountType, password) {
         `${data.message}<br><br>
         <div style="background: #d4edda; padding: 15px; border-radius: 8px; margin: 10px 0;">
           <i class="fas fa-check-circle" style="color: #28a745; font-size: 24px; margin-bottom: 10px;"></i>
-          <p style="margin: 5px 0;">Akaunti imebadilishwa kikamilifu!</p>
-          <p style="margin: 5px 0; font-size: 14px;">
-            Tafadhali ingia tena ili kuona mabadiliko yote.
-          </p>
+          <p style="margin: 5px 0;">Aina ya akaunti imesasishwa.</p>
+          <p style="margin: 5px 0; font-size: 14px;">Ingia tena ili mfumo upakie dashibodi na huduma za aina mpya ya akaunti.</p>
         </div>`,
         'Ingia Tena',
         function() {
@@ -21573,11 +21591,39 @@ function deleteTransactionsInBatches(password, totalTransactions) {
 <script>
 // Financial System SMS interface: Account users never receive provider metadata.
 (function(){
-  function post(action,payload){return fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify(Object.assign({action:action},payload||{}))}).then(r=>r.json());}
+  function post(action,payload){
+    var opts={method:'POST',body:JSON.stringify(Object.assign({action:action},payload||{}))};
+    // SMS sending is a non-idempotent external action. Do not abort its HTTP request
+    // after an arbitrary short timeout: the provider may already have accepted it.
+    var request;
+    if(action==='financialSmsSend'){
+      var networkRequest=fetch(SCRIPT_URL,opts);
+      // Do not abort a non-idempotent SMS POST. Stop the spinner after a bounded
+      // wait, but clearly report an unknown outcome if the provider response is
+      // not received. A confirmed provider acceptance is reported as success.
+      var waitTimer,waitLimit=new Promise(function(resolve,reject){waitTimer=setTimeout(function(){var e=new Error('Bado hatujapokea uthibitisho kutoka kwa mtoa huduma. Hali ya ombi haijathibitishwa; kagua Historia ya SMS kabla ya kuamua hatua inayofuata.');e.name='SmsOutcomeUnknownError';reject(e);},90000);});
+      request=Promise.race([networkRequest,waitLimit]).finally(function(){clearTimeout(waitTimer);});
+    }else request=fetchWithTimeout(SCRIPT_URL,opts);
+    return request.then(function(r){if(!r.ok)throw new Error('Huduma haikupatikana kwa sasa (HTTP '+r.status+').');return r.json();});
+  }
   var smsDataCache={key:'',at:0,value:null},smsPrefetchBusy=false;
-  function smsCacheKey(){return String(currentDbId||'')+'|'+String(currentUserEmail||'').toLowerCase();}
+  function smsCacheKey(){return 'financialSmsData:v2:'+String(currentDbId||'')+'|'+String(currentUserEmail||'').toLowerCase();}
+  function readSmsDiskCache(){try{var raw=localStorage.getItem(smsCacheKey());if(!raw)return null;var parsed=JSON.parse(raw);return parsed&&parsed.value&&parsed.value.audience&&parsed.value.info?parsed:null;}catch(e){return null;}}
+  function writeSmsDiskCache(value){try{localStorage.setItem(smsCacheKey(),JSON.stringify({savedAt:Date.now(),value:value}));}catch(e){/* Storage quota/private mode: keep in-memory cache. */}}
   function financialSmsNotify(message,type,title){var text=String(message||'').trim()||'Ombi lako limekamilika.';if(window.Swal&&typeof Swal.fire==='function'){return Swal.fire({icon:type||'info',title:title||(type==='error'?'Imeshindikana kukamilisha ombi':type==='success'?'Ombi limekamilika':'Taarifa'),text:text,confirmButtonText:'Sawa',customClass:{container:'financial-sms-payment-layer',popup:'financial-sms-payment-popup'},buttonsStyling:true});}alert(text); }
-  function getSmsAccountData(force){var key=smsCacheKey(),fresh=smsDataCache.key===key&&smsDataCache.value&&Date.now()-smsDataCache.at<180000;if(!force&&fresh)return Promise.resolve(smsDataCache.value);return Promise.all([post('financialSmsAudience',{dbId:currentDbId,email:currentUserEmail}),post('financialSmsAccountInfo',{dbId:currentDbId,email:currentUserEmail}),post('financialSmsHistory',{dbId:currentDbId,email:currentUserEmail})]).then(function(a){if(a[0].status!=='success')throw Error(a[0].message||'Imeshindikana kupata wapokeaji.');if(a[1].status!=='success')throw Error(a[1].message||'Imeshindikana kupata taarifa za SMS.');var v={audience:a[0],info:a[1],history:a[2]&&a[2].status==='success'?a[2]:{status:'success',history:[]}};smsDataCache={key:key,at:Date.now(),value:v};return v;});}
+  function getSmsAccountData(force){
+    var key=smsCacheKey(),memoryFresh=smsDataCache.key===key&&smsDataCache.value&&Date.now()-smsDataCache.at<180000;
+    if(!force&&memoryFresh)return Promise.resolve(smsDataCache.value);
+    var disk=readSmsDiskCache();
+    if(disk&&disk.value){smsDataCache={key:key,at:Number(disk.savedAt)||0,value:disk.value};if(!force&&Date.now()-smsDataCache.at<180000)return Promise.resolve(disk.value);}
+    var cached=smsDataCache.key===key?smsDataCache.value:null;
+    return Promise.all([post('financialSmsAudience',{dbId:currentDbId,email:currentUserEmail}),post('financialSmsAccountInfo',{dbId:currentDbId,email:currentUserEmail}),post('financialSmsHistory',{dbId:currentDbId,email:currentUserEmail})]).then(function(a){
+      if(a[0].status!=='success')throw Error(a[0].message||'Imeshindikana kupata wapokeaji.');
+      if(a[1].status!=='success')throw Error(a[1].message||'Imeshindikana kupata taarifa za SMS.');
+      var v={audience:a[0],info:a[1],history:a[2]&&a[2].status==='success'?a[2]:(cached&&cached.history?cached.history:{status:'success',history:[]})};
+      smsDataCache={key:key,at:Date.now(),value:v};writeSmsDiskCache(v);return v;
+    }).catch(function(err){if(cached)return cached;throw err;});
+  }
   function prefetchSmsAccountData(){if(smsPrefetchBusy||!currentDbId||!currentUserEmail)return;var key=smsCacheKey();if(smsDataCache.key===key&&Date.now()-smsDataCache.at<120000)return;smsPrefetchBusy=true;getSmsAccountData(true).catch(function(){}).finally(function(){smsPrefetchBusy=false;});}
   window.financialSmsOpen=function(){
     // Angalia container kuu za Login/Registration, si .auth-container ya ndani.
@@ -21601,10 +21647,10 @@ function deleteTransactionsInBatches(password, totalTransactions) {
     modal.querySelector('#fsmsClose').onclick=()=>closeSmsModal(false);modal.querySelector('#fsmsBack').onclick=()=>closeSmsModal(false);
     window.addEventListener('popstate',function(){closeSmsModal(true);},{once:true});
     modal.querySelector('#fsmsCompose').onclick=loadCompose;modal.querySelector('#fsmsHistory').onclick=loadHistory;modal.querySelector('#fsmsBuy').onclick=loadBuy;loadCompose();
-    function refreshInfo(){return post('financialSmsAccountInfo',{dbId:currentDbId,email:currentUserEmail}).then(d=>{if(d.status!=='success')throw Error(d.message||'Imeshindikana');modal.querySelector('#fsmsBalance').textContent=Number(d.balance||0).toLocaleString('en-US');modal.querySelector('#fsmsUnitPrice').textContent='TSh '+Number(d.unitPrice||0).toLocaleString('en-US');if(smsDataCache.key===smsCacheKey()&&smsDataCache.value){smsDataCache.value.info=d;smsDataCache.at=Date.now();}return d;});}
+    function refreshInfo(){return post('financialSmsAccountInfo',{dbId:currentDbId,email:currentUserEmail}).then(d=>{if(d.status!=='success')throw Error(d.message||'Imeshindikana');modal.querySelector('#fsmsBalance').textContent=Number(d.balance||0).toLocaleString('en-US');modal.querySelector('#fsmsUnitPrice').textContent='TSh '+Number(d.unitPrice||0).toLocaleString('en-US');if(smsDataCache.key===smsCacheKey()&&smsDataCache.value){smsDataCache.value.info=d;smsDataCache.at=Date.now();writeSmsDiskCache(smsDataCache.value);}return d;});}
     function tab(active){['fsmsCompose','fsmsBuy','fsmsHistory'].forEach(id=>{const el=modal.querySelector('#'+id);el.style.background=id===active?'white':'transparent';el.style.color=id===active?'#0f766e':'#334155';});}
     function loadCompose(){tab('fsmsCompose');const b=modal.querySelector('#fsmsBody');b.innerHTML='<div style="padding:20px;text-align:center;color:#64748b">Inapakia wapokeaji na Sender IDs...</div>';getSmsAccountData(false).then(({audience:d,info})=>{modal.querySelector('#fsmsBalance').textContent=Number(info.balance||0).toLocaleString('en-US');modal.querySelector('#fsmsUnitPrice').textContent='TSh '+Number(info.unitPrice||0).toLocaleString('en-US');const mem=d.members||[],bor=d.borrowers||[];b.innerHTML=`<style>#fsmsBody select,#fsmsBody select option{font-size:16px!important;font-weight:700!important;color:#111827!important;background-color:#fff!important}#fsmsBody select{min-height:46px;line-height:1.4}</style><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label style="font-weight:700;font-size:13px">Walengwa</label><select id="fsmsAudience" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;margin-top:5px"><option value="members">Wanachama</option><option value="borrowers">Wakopaji wasio wanachama</option></select></div><div><label style="font-weight:700;font-size:13px">Sender ID</label><select id="fsmsSender" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;margin-top:5px">${(info.senders||[]).map(x=>`<option value="${String(x).replace(/["<>]/g,'')}">${String(x).replace(/["<>]/g,'')}</option>`).join('')}</select></div></div><label style="display:block;font-weight:700;font-size:13px;margin-top:14px">Aina ya ujumbe</label><select id="fsmsType" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;margin:5px 0 10px"><option value="custom">Ujumbe wa kawaida</option><option value="contribute">Kumbusha wanachama kuchangia</option><option value="inactive">Taarifa ya kutofikia kiwango cha uanachama hai</option><option value="approaching">Onyo la kukaribia kupoteza uanachama hai</option></select><textarea id="fsmsMessage" placeholder="Andika ujumbe wako hapa..." maxlength="1000" style="width:100%;min-height:105px;padding:13px;border:1px solid #cbd5e1;border-radius:12px;box-sizing:border-box"></textarea><div id="fsmsLengthInfo" style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin:6px 0 12px;padding:9px 11px;border-radius:9px;background:#ecfdf5;color:#065f46;font-size:12px;font-weight:700"><span>GSM-7: 0/160</span><span>SMS moja</span></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:15px"><b>Chagua wapokeaji</b><button id="fsmsAll" type="button" style="border:0;background:#e0f2fe;color:#075985;border-radius:9px;padding:8px 12px;font-weight:700">Chagua wote</button></div><div id="fsmsRecipients" style="max-height:210px;overflow:auto;border:1px solid #e2e8f0;border-radius:12px;padding:8px;margin:9px 0"></div><button id="fsmsSend" style="width:100%;padding:14px;background:linear-gradient(90deg,#0f766e,#15803d);color:white;border:0;border-radius:12px;font-weight:800;font-size:15px">Tuma SMS</button><small style="display:block;margin-top:9px;color:#64748b">SMS zitatumwa kwa wapokeaji wa akaunti hii pekee. Kila ujumbe hutumwa kama SMS moja tu; ujumbe unaozidi kikomo hautatumwa.</small>`;
-      const aud=b.querySelector('#fsmsAudience'),list=b.querySelector('#fsmsRecipients'),typeEl=b.querySelector('#fsmsType'),msgEl=b.querySelector('#fsmsMessage'),lengthBox=b.querySelector('#fsmsLengthInfo'),sendBtn=b.querySelector('#fsmsSend');let isSending=false;function smsGsmUnitsClient(text){const basic=`@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà`,ext=String.fromCharCode(12)+'^{}\\[~]|€';let n=0;for(const ch of String(text||'')){if(basic.indexOf(ch)>=0)n++;else if(ext.indexOf(ch)>=0)n+=2;else return null;}return n;}function updateSmsLength(){const text=msgEl.value||'',gsm=smsGsmUnitsClient(text),count=gsm===null?text.length:gsm,limit=gsm===null?70:160,ok=count<=limit;lengthBox.innerHTML='<span>'+(gsm===null?'UCS-2':'GSM-7')+': '+count+'/'+limit+'</span><span>'+(ok?'SMS 1':'Imevuka kikomo')+'</span>';lengthBox.style.background=ok?'#ecfdf5':'#fef2f2';lengthBox.style.color=ok?'#065f46':'#b91c1c';const needsText=typeEl.value==='custom'||aud.value==='borrowers';const hasRecipients=!!list.querySelector('input:checked');sendBtn.disabled=isSending||!hasRecipients||(needsText&&(!ok||!text.trim()));sendBtn.style.opacity=sendBtn.disabled?'.55':'1';}msgEl.addEventListener('input',updateSmsLength);function draw(){const arr=aud.value==='members'?mem:bor;list.innerHTML=arr.length?arr.map(x=>`<label style="display:flex;gap:10px;align-items:center;padding:10px 7px;border-bottom:1px solid #f1f5f9"><input type="checkbox" value="${String(x.id||x.phone).replace(/["<>]/g,'')}" checked><span>${String(x.name||'').replace(/[<>]/g,'')} <small style="color:#64748b">— ${String(x.phone||'')}</small></span></label>`).join(''):'<div style="padding:18px;text-align:center;color:#64748b">Hakuna wapokeaji wenye namba sahihi.</div>'; }function syncSendState(){updateSmsLength();}aud.onchange=()=>{draw();typeEl.dispatchEvent(new Event('change'));syncSendState();};draw();list.addEventListener('change',syncSendState);b.querySelector('#fsmsAll').onclick=()=>{list.querySelectorAll('input').forEach(x=>x.checked=true);syncSendState();};typeEl.onchange=()=>{msgEl.style.display=typeEl.value==='custom'||aud.value==='borrowers'?'block':'none';syncSendState();};typeEl.dispatchEvent(new Event('change'));updateSmsLength();b.querySelector('#fsmsSend').onclick=()=>{const infoCount=smsGsmUnitsClient(msgEl.value||''),actualCount=infoCount===null?(msgEl.value||'').length:infoCount,actualLimit=infoCount===null?70:160;if((typeEl.value==='custom'||aud.value==='borrowers')&&actualCount>actualLimit){financialSmsNotify('Ujumbe una vitengo '+actualCount+' kati ya '+actualLimit+' vinavyoruhusiwa kwa SMS moja. Tafadhali ufupishe kabla ya kutuma.','warning','Ujumbe umezidi kikomo');return;}const ids=Array.from(list.querySelectorAll('input:checked')).map(x=>x.value),type=typeEl.value,msg=msgEl.value;if(!ids.length){financialSmsNotify('Chagua angalau mpokeaji mmoja kabla ya kuendelea.','warning','Wapokeaji hawajachaguliwa');return;}if((type==='custom'||aud.value==='borrowers')&&!msg.trim()){financialSmsNotify('Andika maudhui ya ujumbe kabla ya kuendelea.','warning','Ujumbe haujaandikwa');return;}const btn=b.querySelector('#fsmsSend');isSending=true;btn.disabled=true;btn.textContent='Inatuma...';post('financialSmsSend',{dbId:currentDbId,email:currentUserEmail,recipientIds:ids,senderName:b.querySelector('#fsmsSender').value,messageType:aud.value==='borrowers'?'borrower_custom':type,message:msg}).then(r=>{if(!r||!r.status)throw new Error(r&&r.message||'Majibu ya mfumo hayajatambulika.');financialSmsNotify(r.message||r.error||(r.status==='success'?'Ujumbe umetumwa kikamilifu.':'Ombi limekamilika.'),r.status==='success'?'success':r.status==='partial'?'warning':'error',r.status==='success'?'Ujumbe umetumwa':r.status==='partial'?'Ujumbe umetumwa kwa sehemu':'Imeshindikana kutuma ujumbe');if(r.status==='success'||r.status==='partial'){refreshInfo().catch(()=>{});getSmsAccountData(true).then(()=>loadHistory()).catch(()=>loadHistory());}else if(r.status==='error'){/* Ujumbe wa hitilafu umeonyeshwa; mtumiaji anaweza kurekebisha na kujaribu tena. */}}).catch(e=>{financialSmsNotify(e.message||'Imeshindikana kutuma ujumbe. Tafadhali jaribu tena baadaye.','error','Hitilafu ya utumaji');}).finally(()=>{isSending=false;if(btn&&btn.isConnected){btn.textContent='Tuma SMS';updateSmsLength();}});};}).catch(e=>b.textContent=e.message);}
+      const aud=b.querySelector('#fsmsAudience'),list=b.querySelector('#fsmsRecipients'),typeEl=b.querySelector('#fsmsType'),msgEl=b.querySelector('#fsmsMessage'),lengthBox=b.querySelector('#fsmsLengthInfo'),sendBtn=b.querySelector('#fsmsSend');let isSending=false;function smsGsmUnitsClient(text){const basic=`@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà`,ext=String.fromCharCode(12)+'^{}\\[~]|€';let n=0;for(const ch of String(text||'')){if(basic.indexOf(ch)>=0)n++;else if(ext.indexOf(ch)>=0)n+=2;else return null;}return n;}function updateSmsLength(){const text=msgEl.value||'',gsm=smsGsmUnitsClient(text),count=gsm===null?text.length:gsm,limit=gsm===null?70:160,ok=count<=limit;lengthBox.innerHTML='<span>'+(gsm===null?'UCS-2':'GSM-7')+': '+count+'/'+limit+'</span><span>'+(ok?'SMS 1':'Imevuka kikomo')+'</span>';lengthBox.style.background=ok?'#ecfdf5':'#fef2f2';lengthBox.style.color=ok?'#065f46':'#b91c1c';const needsText=typeEl.value==='custom'||aud.value==='borrowers';const hasRecipients=!!list.querySelector('input:checked');sendBtn.disabled=isSending||!hasRecipients||(needsText&&(!ok||!text.trim()));sendBtn.style.opacity=sendBtn.disabled?'.55':'1';}msgEl.addEventListener('input',updateSmsLength);function draw(){const arr=aud.value==='members'?mem:bor;list.innerHTML=arr.length?arr.map(x=>`<label style="display:flex;gap:10px;align-items:center;padding:10px 7px;border-bottom:1px solid #f1f5f9"><input type="checkbox" value="${String(x.id||x.phone).replace(/["<>]/g,'')}" checked><span>${String(x.name||'').replace(/[<>]/g,'')} <small style="color:#64748b">— ${String(x.phone||'')}</small></span></label>`).join(''):'<div style="padding:18px;text-align:center;color:#64748b">Hakuna wapokeaji wenye namba sahihi.</div>'; }function syncSendState(){updateSmsLength();}aud.onchange=()=>{draw();typeEl.dispatchEvent(new Event('change'));syncSendState();};draw();list.addEventListener('change',syncSendState);b.querySelector('#fsmsAll').onclick=()=>{list.querySelectorAll('input').forEach(x=>x.checked=true);syncSendState();};typeEl.onchange=()=>{msgEl.style.display=typeEl.value==='custom'||aud.value==='borrowers'?'block':'none';syncSendState();};typeEl.dispatchEvent(new Event('change'));updateSmsLength();b.querySelector('#fsmsSend').onclick=()=>{const infoCount=smsGsmUnitsClient(msgEl.value||''),actualCount=infoCount===null?(msgEl.value||'').length:infoCount,actualLimit=infoCount===null?70:160;if((typeEl.value==='custom'||aud.value==='borrowers')&&actualCount>actualLimit){financialSmsNotify('Ujumbe una vitengo '+actualCount+' kati ya '+actualLimit+' vinavyoruhusiwa kwa SMS moja. Tafadhali ufupishe kabla ya kutuma.','warning','Ujumbe umezidi kikomo');return;}const ids=Array.from(list.querySelectorAll('input:checked')).map(x=>x.value),type=typeEl.value,msg=msgEl.value;if(!ids.length){financialSmsNotify('Chagua angalau mpokeaji mmoja kabla ya kuendelea.','warning','Wapokeaji hawajachaguliwa');return;}if((type==='custom'||aud.value==='borrowers')&&!msg.trim()){financialSmsNotify('Andika maudhui ya ujumbe kabla ya kuendelea.','warning','Ujumbe haujaandikwa');return;}const btn=b.querySelector('#fsmsSend');isSending=true;btn.disabled=true;btn.textContent='Inatuma...';post('financialSmsSend',{dbId:currentDbId,email:currentUserEmail,recipientIds:ids,senderName:b.querySelector('#fsmsSender').value,messageType:aud.value==='borrowers'?'borrower_custom':type,message:msg,requestId:'SMS-'+Date.now()+'-'+Math.random().toString(36).slice(2,12)}).then(r=>{if(!r||!r.status)throw new Error(r&&r.message||'Majibu ya mfumo hayajatambulika.');var accepted=Number(r.providerAccepted!==undefined?r.providerAccepted:r.sent||0),unknown=Number(r.unknown||0),failed=Number(r.failed||0);if(r.status==='success'){var successText='Provider amepokea ombi la SMS kwa mafanikio. Wapokeaji: '+accepted+'. SMS zitafikishwa kwa mujibu wa huduma ya Provider.';financialSmsNotify(successText,'success','Ombi limepokelewa na Provider');}else if(r.status==='partial'){financialSmsNotify('Provider amepokea maombi '+accepted+'. Maombi '+unknown+' hayajapata uthibitisho na '+failed+' yamekataliwa au kushindwa. Kagua Historia kwa maelezo.','warning','Matokeo ya utumaji');}else{financialSmsNotify(r.message||'Provider hajakubali ombi la SMS.','error','Ombi halijapokelewa');}if(r.status==='success'||r.status==='partial'){refreshInfo().catch(()=>{});getSmsAccountData(true).then(()=>loadHistory()).catch(()=>loadHistory());}}).catch(e=>{var msg=(e&&e.name==='SmsOutcomeUnknownError')?e.message:(e&&e.name==='AbortError'?'Muunganisho umekatika kabla majibu ya Provider hayajapokelewa. Hali ya ombi haijathibitishwa. Kagua Historia ya SMS.':(e.message||'Majibu ya Provider hayajapokelewa. Hali ya ombi haijathibitishwa.'));financialSmsNotify(msg,'warning','Hali ya ombi haijathibitishwa');loadHistory();}).finally(()=>{isSending=false;if(btn&&btn.isConnected){btn.textContent='Tuma SMS';updateSmsLength();}});};}).catch(e=>b.textContent=e.message);}
     function loadBuy(){tab('fsmsBuy');getSmsAccountData(false).then(cached=>{const info=cached.info;const b=modal.querySelector('#fsmsBody'),min=Number(info.minimumQuantity||32),unit=Number(info.unitPrice||0);b.innerHTML=`<div style="border:1px solid #dbeafe;background:#eff6ff;border-radius:14px;padding:15px;margin-bottom:14px"><b style="color:#1e40af">Nunua SMS za ziada</b><div style="font-size:13px;color:#475569;margin-top:4px">Kiwango cha chini cha ununuzi ni SMS ${min.toLocaleString('en-US')}.</div></div><label style="font-weight:700">Idadi ya SMS unazotaka kununua</label><input id="fsmsQty" type="number" inputmode="numeric" min="${min}" step="1" value="${min}" style="width:100%;box-sizing:border-box;padding:14px;border:1px solid #cbd5e1;border-radius:11px;margin:7px 0 12px;font-size:18px"><div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:13px;padding:15px"><div style="display:flex;justify-content:space-between"><span>Bei kwa SMS moja</span><b>TSh ${unit.toLocaleString('en-US')}</b></div><div style="display:flex;justify-content:space-between;margin-top:9px"><span>Idadi</span><b id="fsmsQtyEcho">${min}</b></div><hr style="border:0;border-top:1px solid #e2e8f0;margin:12px 0"><div style="display:flex;justify-content:space-between;font-size:17px"><b>Jumla ya malipo</b><b id="fsmsTotal" style="color:#0f766e">TSh ${(min*unit).toLocaleString('en-US')}</b></div></div><button id="fsmsPay" style="width:100%;padding:14px;margin-top:14px;background:#0f766e;color:white;border:0;border-radius:12px;font-weight:800">Lipa kwa Simu</button><small style="display:block;color:#64748b;margin-top:9px">SMS zitaongezwa kwenye salio baada ya malipo kuthibitishwa.</small>`;const q=b.querySelector('#fsmsQty'),echo=b.querySelector('#fsmsQtyEcho'),total=b.querySelector('#fsmsTotal'),pay=b.querySelector('#fsmsPay');function calc(){const n=Math.max(0,Math.floor(Number(q.value)||0));echo.textContent=n.toLocaleString('en-US');total.textContent='TSh '+(n*unit).toLocaleString('en-US');pay.disabled=n<min||!unit;pay.style.opacity=pay.disabled?'.5':'1';}q.oninput=calc;calc();pay.onclick=()=>{const n=Number(q.value);if(!Number.isInteger(n)||n<min){financialSmsNotify('Kiasi cha chini cha ununuzi ni SMS '+min.toLocaleString('en-US')+'. Rekebisha idadi ili kuendelea.','warning','Idadi haijafikia kiwango cha chini');return;}const collectPaymentDetails=async()=>{if(!window.Swal||!Swal.fire){financialSmsNotify('Kivinjari hiki hakitumii kikamilifu huduma ya malipo. Tafadhali sasisha kivinjari kisha ujaribu tena.','warning','Sasisha kivinjari');return;}const ph=await Swal.fire({title:'Lipa kwa simu',text:'Weka namba ya simu itakayopokea ombi la malipo.',customClass:{container:'financial-sms-payment-layer',popup:'financial-sms-payment-popup'},buttonsStyling:true,input:'tel',inputPlaceholder:'07XXXXXXXX',showCancelButton:true,confirmButtonText:'Endelea',cancelButtonText:'Ghairi',inputAttributes:{autocomplete:'tel',inputmode:'tel'},inputValidator:v=>/^0[67][0-9]{8}$|^255[67][0-9]{8}$/.test(String(v||'').replace(/[\s()+.-]/g,''))?'':'Weka namba sahihi ya simu.'});if(!ph.isConfirmed)return;pay.disabled=true;pay.textContent='Inaandaa ombi la malipo…';post('financialEasyPayInitiate',{email:currentUserEmail,dbId:currentDbId,phone:ph.value,packageCode:'SMS_TOPUP',smsQuantity:n,requestId:'SMS-'+Date.now()+'-'+Math.random().toString(36).slice(2,10)}).then(r=>{if(r.status==='success'){const merchantRef=String(r.merchantReference||'');b.innerHTML=`<div style="text-align:center;padding:25px"><div style="font-size:36px">📲</div><h3>Thibitisha malipo kwenye simu</h3><p>${n.toLocaleString('en-US')} SMS · TSh ${Number(r.amount||n*unit).toLocaleString('en-US')}</p><p>Kumbukumbu: <b>${String(r.reference||merchantRef).replace(/[<>]/g,'')}</b></p><div id="fsmsPaymentState" style="margin:14px 0;padding:12px;border-radius:12px;background:#eff6ff;color:#1d4ed8">Inasubiri uthibitisho wa malipo...</div><small>Salio litaongezwa mara tu malipo yatakapothibitishwa.</small></div>`;if(!merchantRef){b.querySelector('#fsmsPaymentState').textContent='Ombi limepokelewa. Taarifa ya uthibitisho inasubiri.';}else pollSmsTopup(merchantRef,n,Number(r.amount||n*unit));}else{if(window.Swal&&Swal.fire)Swal.fire({icon:'error',title:'Ombi halijaanzishwa',text:r.message||'Imeshindikana kuanzisha malipo. Tafadhali kagua taarifa na ujaribu tena.'});pay.disabled=false;pay.textContent='Jaribu tena';}}).catch(e=>{if(window.Swal&&Swal.fire)Swal.fire({icon:'error',title:'Hitilafu',text:e.message||'Imeshindikana kuwasiliana na huduma ya malipo.'});pay.disabled=false;pay.textContent='Jaribu tena';});};collectPaymentDetails();;};}).catch(e=>modal.querySelector('#fsmsBody').textContent=e.message);}
     function pollSmsTopup(merchantRef,quantity,amount){
       const started=Date.now(),maxWait=180000;
@@ -21642,14 +21688,18 @@ function deleteTransactionsInBatches(password, totalTransactions) {
       }
       setTimeout(check,2500);
     }
-    function loadHistory(){tab('fsmsHistory');const b=modal.querySelector('#fsmsBody');function render(d){if(d.status!=='success')throw Error(d.message||'Imeshindikana kupata historia.');const rows=d.history||[];b.innerHTML='<h3>Historia ya SMS</h3>'+ (rows.length?rows.map(x=>`<div style="border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin:8px 0"><b>${String(x.recipientName||'').replace(/[<>]/g,'')}</b> · ${String(x.phone||'')}<div style="margin:7px 0">${String(x.message||'').replace(/[<>]/g,'')}</div><small style="color:#64748b">${x.timestamp?new Date(x.timestamp).toLocaleString():''} · ${String(x.status||'')}</small></div>`).join(''):'Hakuna rekodi za SMS zilizopatikana kwa akaunti hii.');}var cached=smsDataCache.key===smsCacheKey()&&smsDataCache.value&&Date.now()-smsDataCache.at<180000?smsDataCache.value.history:null;if(cached){try{render(cached);return;}catch(ignore){}}b.textContent='Inapakia historia ya SMS…';post('financialSmsHistory',{dbId:currentDbId,email:currentUserEmail}).then(d=>{if(smsDataCache.key===smsCacheKey()&&smsDataCache.value)smsDataCache.value.history=d;render(d);}).catch(e=>b.textContent=e.message);}
+    function loadHistory(){tab('fsmsHistory');const b=modal.querySelector('#fsmsBody');function render(d){if(d.status!=='success')throw Error(d.message||'Imeshindikana kupata historia.');const rows=d.history||[];b.innerHTML='<h3>Historia ya SMS</h3>'+ (rows.length?rows.map(x=>`<div style="border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin:8px 0"><b>${String(x.recipientName||'').replace(/[<>]/g,'')}</b> · ${String(x.phone||'')}<div style="margin:7px 0">${String(x.message||'').replace(/[<>]/g,'')}</div><small style="color:#64748b">${x.timestamp?new Date(x.timestamp).toLocaleString():''} · ${String(x.status||'')}</small></div>`).join(''):'Hakuna rekodi za SMS zilizopatikana kwa akaunti hii.');}var disk=readSmsDiskCache(),cached=smsDataCache.key===smsCacheKey()&&smsDataCache.value?smsDataCache.value.history:(disk&&disk.value?disk.value.history:null);if(cached){try{render(cached);b.insertAdjacentHTML('afterbegin','<small style="display:block;color:#64748b;margin:6px 0">Taarifa zilizohifadhiwa kwenye kifaa; zitasasishwa mtandao ukipatikana.</small>');}catch(ignore){}}else b.textContent='Inapakia historia ya SMS…';post('financialSmsHistory',{dbId:currentDbId,email:currentUserEmail}).then(d=>{if(d.status!=='success')throw new Error(d.message||'Imeshindikana kupata historia.');if(smsDataCache.key===smsCacheKey()&&smsDataCache.value){smsDataCache.value.history=d;smsDataCache.at=Date.now();writeSmsDiskCache(smsDataCache.value);}render(d);}).catch(e=>{if(!cached)b.textContent='Historia haipatikani bila mtandao. Rekodi zilizohifadhiwa zitaonekana hapa mtandao ukipatikana.';});}
   };
   window.financialPackageNames={MONTH_1:'Mwezi 1',MONTH_3:'Miezi 3',MONTH_6:'Miezi 6',YEAR_1:'Mwaka 1'};
-  function loadFinancialPackagePrices(){post('financialGetPublicPrices',{}).then(d=>{if(d.status!=='success')return;const labels={MONTH_1:'Mwezi 1',MONTH_3:'Miezi 3',MONTH_6:'Miezi 6',YEAR_1:'Mwaka 1'},codes=['MONTH_1','MONTH_3','MONTH_6','YEAR_1'];codes.forEach(c=>{const price=Number(d.prices[c]||0);window.financialPackageNames[c]=labels[c]+' — TSh '+price.toLocaleString('en-US');document.querySelectorAll('[onclick*="financialEasyPayStart"]').forEach(btn=>{if(btn.getAttribute('onclick').includes("'"+c+"'"))btn.textContent=window.financialPackageNames[c];});});}).catch(()=>{});}
+  function loadFinancialPackagePrices(){var cached=financialReadPackagePriceCache();if(cached)financialApplyPackagePrices(cached);post('financialGetPublicPrices',{}).then(d=>{if(d.status==='success'&&d.prices){financialSavePackagePriceCache(d.prices);financialApplyPackagePrices(d.prices);}}).catch(()=>{});}
 })();
 
+
+function financialApplyPackagePrices(prices){var labels={MONTH_1:'Mwezi 1',MONTH_3:'Miezi 3',MONTH_6:'Miezi 6',YEAR_1:'Mwaka 1'};Object.keys(labels).forEach(function(c){var price=Number((prices||{})[c]||0);if(!(price>0))return;window.financialPackageNames[c]=labels[c]+' — TSh '+price.toLocaleString('en-US');document.querySelectorAll('[onclick*="financialEasyPayStart"]').forEach(function(btn){if((btn.getAttribute('onclick')||'').indexOf(c)>=0)btn.textContent=window.financialPackageNames[c];});});}
+function financialReadPackagePriceCache(){try{var x=JSON.parse(localStorage.getItem('financialPackagePrices:v1')||'null');return x&&x.prices?x.prices:null;}catch(e){return null;}}
+function financialSavePackagePriceCache(prices){try{localStorage.setItem('financialPackagePrices:v1',JSON.stringify({savedAt:Date.now(),prices:prices}));}catch(e){}}
 window.financialPackageNames={MONTH_1:'Mwezi 1',MONTH_3:'Miezi 3',MONTH_6:'Miezi 6',YEAR_1:'Mwaka 1'};
-function loadFinancialPackagePrices(){fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'financialGetPublicPrices'})}).then(r=>r.json()).then(d=>{if(d.status!=='success')return;const labels={MONTH_1:'Mwezi 1',MONTH_3:'Miezi 3',MONTH_6:'Miezi 6',YEAR_1:'Mwaka 1'};Object.keys(labels).forEach(c=>{const price=Number((d.prices||{})[c]||0);window.financialPackageNames[c]=labels[c]+' — TSh '+price.toLocaleString('en-US');document.querySelectorAll('[onclick*=\"financialEasyPayStart\"]').forEach(btn=>{if((btn.getAttribute('onclick')||'').indexOf(c)>=0)btn.textContent=window.financialPackageNames[c];});});}).catch(()=>{});}
+function loadFinancialPackagePrices(){var cached=financialReadPackagePriceCache();if(cached)financialApplyPackagePrices(cached);fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'financialGetPublicPrices'})}).then(r=>r.json()).then(d=>{if(d.status!=='success'||!d.prices)return;financialSavePackagePriceCache(d.prices);financialApplyPackagePrices(d.prices);}).catch(()=>{});}
 document.addEventListener('DOMContentLoaded',function(){loadFinancialPackagePrices();const smsPrefetchTimer=setInterval(function(){if(currentDbId&&currentUserEmail){prefetchSmsAccountData();clearInterval(smsPrefetchTimer);}},1200);setInterval(function(){if(currentDbId&&currentUserEmail)prefetchSmsAccountData();},180000);if(document.getElementById('financialSmsLaunch'))return;const btn=document.createElement('button');btn.id='financialSmsLaunch';btn.textContent='✉ SMS';btn.style.cssText='position:fixed;right:14px;bottom:18px;z-index:90000;background:#137a45;color:white;border:0;border-radius:24px;padding:12px 18px;font-weight:700;box-shadow:0 4px 14px #0003';btn.onclick=window.financialSmsOpen;document.body.appendChild(btn);function syncSmsVisibility(){const auth=document.getElementById('auth'),reg=document.getElementById('register');const loginVisible=auth&&!auth.classList.contains('hidden'),registerVisible=reg&&!reg.classList.contains('hidden');btn.style.display=(loginVisible||registerVisible)?'none':'';}syncSmsVisibility();const obs=new MutationObserver(syncSmsVisibility);obs.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['style','class','hidden']});});
 
 function renderDeveloperSmsTab(){const box=document.getElementById('devContent');if(!box)return;box.innerHTML='<div class="dp-empty">Inapakia mipangilio ya SMS na bei...</div>';fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'financialSmsDeveloperGet',devToken:sessionStorage.getItem('devToken')})}).then(r=>r.json()).then(d=>{if(d.status!=='success')throw Error(d.message||'Imeshindikana');const p=d.prices||{};box.innerHTML=`<div class="dp-card" style="padding:22px;border-radius:18px;background:linear-gradient(145deg,#111827,#1e1b4b);color:#f8fafc;border:1px solid #334155;box-shadow:0 18px 40px #02061755"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><div style="font-size:12px;letter-spacing:1.5px;color:#a5b4fc">DEVELOPER CONTROL CENTER</div><h2 style="margin:5px 0">Usimamizi wa SMS na Bei</h2><div style="color:#cbd5e1;font-size:13px">Mipangilio ya pamoja kwa Accounts zote</div></div><span style="padding:7px 12px;border-radius:20px;background:#312e81;color:#c7d2fe;font-size:12px">ADMIN ONLY</span></div><section style="margin-top:20px;padding:16px;border:1px solid #475569;border-radius:14px;background:#ffffff08"><h3 style="margin:0 0 13px">01 · Huduma ya SMS</h3><label>Huduma inayotumika kwa Accounts zote</label><select id="fdevProvider" style="width:100%;padding:12px;border-radius:10px;margin:6px 0 14px"><option ${d.provider==='SwalaSMS'?'selected':''}>SwalaSMS</option><option ${d.provider==='eHUB'?'selected':''}>eHUB</option></select><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px"><label>SwalaSMS API Token<input id="fdevSwalaToken" type="password" placeholder="Weka token mpya (acha wazi kuhifadhi iliyopo)" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label><label>eHUB API Key<input id="fdevEhubKey" type="password" placeholder="Weka API Key mpya" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label><label>eHUB API Secret<input id="fdevEhubSecret" type="password" placeholder="Weka API Secret mpya" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label></div><div style="display:flex;gap:18px;flex-wrap:wrap;margin:15px 0"><label><input id="fdevSwalaEnabled" type="checkbox" ${d.swalaEnabled?'checked':''}> Wezesha SwalaSMS</label><label><input id="fdevEhubEnabled" type="checkbox" ${d.ehubEnabled?'checked':''}> Wezesha eHUB</label></div><button id="fdevFetchSenders" class="btn btn-secondary">Sasisha Sender IDs zilizoidhinishwa</button><button id="fdevLoadHistory" class="btn btn-secondary" style="margin-left:8px">Fungua Historia ya Developer</button><div id="fdevSenders" style="margin-top:12px;padding:11px;border-radius:9px;background:#0f172a;color:#a5f3fc">${(d.senders||[]).join(', ')||'Hakuna Sender ID iliyohifadhiwa'}</div><div id="fdevHistory" style="max-height:280px;overflow:auto"></div></section><section style="margin-top:16px;padding:16px;border:1px solid #475569;border-radius:14px;background:#ffffff08"><h3 style="margin:0 0 13px">02 · Bei na Ununuzi wa SMS</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px"><label>Bei ya SMS moja (TZS)<input id="fdevSmsUnit" type="number" min="0.01" step="any" value="${d.smsUnitPrice||''}" placeholder="Weka bei" style="display:block;width:100%;box-sizing:border-box;padding:12px;border-radius:9px;margin-top:6px"></label><label>Idadi ya chini ya kununua SMS<input id="fdevSmsMin" type="number" min="1" step="1" value="${d.smsMinimumQuantity||32}" style="display:block;width:100%;box-sizing:border-box;padding:12px;border-radius:9px;margin-top:6px"></label></div><small style="display:block;color:#cbd5e1;margin-top:8px">Kiwango cha mwanzo ni SMS 32. Mtumiaji hawezi kununua chini ya kiwango hiki.</small><div id="fdevSmsPreview" style="margin-top:12px;padding:12px;background:#0f172a;border-radius:10px;color:#a7f3d0"></div></section><section style="margin-top:16px;padding:16px;border:1px solid #475569;border-radius:14px;background:#ffffff08"><h3 style="margin:0 0 13px">03 · Bei za Vifurushi vya Mfumo</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px"><label>Mwezi 1<input id="fdevP1" type="number" value="${p.MONTH_1||10000}" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label><label>Miezi 3<input id="fdevP3" type="number" value="${p.MONTH_3||25000}" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label><label>Miezi 6<input id="fdevP6" type="number" value="${p.MONTH_6||45000}" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label><label>Mwaka 1<input id="fdevPY" type="number" value="${p.YEAR_1||80000}" style="display:block;width:100%;box-sizing:border-box;padding:11px;border-radius:9px;margin-top:6px"></label></div></section><button id="fdevSaveSms" style="width:100%;padding:14px;margin-top:18px;border:0;border-radius:12px;background:linear-gradient(90deg,#059669,#0d9488);color:white;font-weight:800;font-size:15px">Hifadhi Mipangilio Yote</button><p id="fdevSmsMsg" style="color:#a7f3d0"></p></div>`;
