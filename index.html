@@ -4717,7 +4717,10 @@ html.siwiti-mobile-layout #overviewDashboard[data-account-type="savings_group"] 
   <!-- In Settings Dashboard, add Leaders Management section -->
 <div class="chart-container" style="margin-top: 30px;" id="leadersSection">
   <h4><i class="fas fa-user-tie"></i> Usimamizi wa Viongozi</h4>
-  
+  <div style="background:#eef6ff;border:1px solid #d5e5f7;border-radius:8px;padding:11px;margin:10px 0 16px;font-size:13px;color:#315b7d;">
+    <strong>Ruhusa za Kila Kiongozi:</strong> Chagua kama anaruhusiwa kuongeza miamala, kutengeneza ripoti, au vyote. Ruhusa mpya huanza zimezimwa. Thibitisha kwa nenosiri la Mmiliki unapohifadhi mabadiliko.
+  </div>
+
   <!-- Add Leader Form -->
   <div class="form-row">
     <div class="input-group">
@@ -4753,6 +4756,8 @@ html.siwiti-mobile-layout #overviewDashboard[data-account-type="savings_group"] 
             <th>ID ya Mwanachama</th>
             <th>Tarehe ya Kuongezwa</th>
             <th>Hali</th>
+            <th>Ongeza Muamala</th>
+            <th>Ripoti za Kifedha</th>
             <th>Vitendo</th>
           </tr>
         </thead>
@@ -4875,7 +4880,7 @@ html.siwiti-mobile-layout #overviewDashboard[data-account-type="savings_group"] 
 
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxO73JyB2jWdfxhv6I_smecRCCuG1xqJNPsW0znRPI3slHyyyy-_oHTYMga76somB_EKA/exec";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxi2FQkuJOcK7o4D5UT-W7nMuSfz_9nfQoq65u8lzcPZh3qM6lAl3F1IEClypp3kJjAHA/exec";
     
     // Item 2: "fetch" yenye "timeout" - inatumika badala ya "fetch" ya kawaida kila
     // mahali panapowasiliana na "server". Kwenye mtandao hafifu (2G n.k), "fetch" ya
@@ -6778,53 +6783,147 @@ function openSignedDriveDoc(url) {
 // ya Kikundi HAYAONEKANI kwa makusudi - Item 4)
 // Item 1/2: Tarehe NA Saa (siyo Tarehe pekee) - inatumika "Michango Yangu" na
 // "Tarehe ya Kurejesha" ndani ya "Mikopo Yangu"
-function mpFormatDateTime(value) {
+function mpParseHistoryDate(value) {
+  if (!value) return null;
+  // Date-only values (YYYY-MM-DD) are calendar dates, not midnight timestamps.
+  // Parse them in the device's local timezone to avoid UTC day shifts.
+  if (typeof value === 'string') {
+    const s = value.trim();
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]), 12, 0, 0);
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+}
+function mpFormatHistoryDate(value) {
+  const d = mpParseHistoryDate(value);
+  return d ? d.toLocaleDateString('sw-TZ', {day:'2-digit',month:'2-digit',year:'numeric'}) : '-';
+}
+function mpFormatHistoryTime(value) {
   if (!value) return '-';
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return '-';
-  return d.toLocaleDateString('sw-TZ') + ' ' + d.toLocaleTimeString('sw-TZ', { hour: '2-digit', minute: '2-digit' });
+  const d = mpParseHistoryDate(value);
+  return d ? d.toLocaleTimeString('sw-TZ', {hour:'2-digit',minute:'2-digit',hour12:false}) : '-';
+}
+function mpFormatDateTime(value) {
+  const d = mpParseHistoryDate(value);
+  if (!d) return '-';
+  return mpFormatHistoryDate(d) + ' ' + mpFormatHistoryTime(d);
 }
 
-function mpBuildTransactionsHtml(transactions) {
-  if (!transactions || transactions.length === 0) {
-    return '<p style="color:#999; font-size:13px; text-align:center; padding:30px;">Hakuna michango iliyorekodiwa bado.</p>';
+function mpEscapeHistoryText(value) {
+  return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function mpShowAllContributionHistory() {
+  document.querySelectorAll('.mp-contribution-history-extra').forEach(el => { el.style.display = 'block'; });
+  const btn = document.getElementById('mpContributionHistoryMore');
+  if (btn) btn.style.display = 'none';
+}
+
+function mpBuildTransactionsHtml(transactions, history, managerActivityHistory) {
+  transactions = Array.isArray(transactions) ? transactions : [];
+  history = Array.isArray(history) ? history.slice() : [];
+  managerActivityHistory = Array.isArray(managerActivityHistory) ? managerActivityHistory : [];
+  const incomeTotal = transactions.reduce((sum,tx) => {
+    return sum + ((tx['Transaction Type'] || 'Income') === 'Income' ? (parseFloat(tx.Amount) || 0) : 0);
+  }, 0);
+  const expenseTotal = transactions.reduce((sum,tx) => {
+    return sum + (tx['Transaction Type'] === 'Expense' ? (parseFloat(tx.Amount) || 0) : 0);
+  }, 0);
+
+  // Rekodi za zamani ambazo hazina audit trail huonyeshwa kama legacy entry.
+  // Ada iliyokwishaunganishwa ina history entries zake, hivyo haitarudiwa hapa.
+  const historyTxnIds = new Set(history.map(h => String(h['Transaction ID'] || '')));
+  const legacy = transactions.filter(tx => !historyTxnIds.has(String(tx['Transaction ID'] || ''))).map(tx => ({
+    'Transaction ID': tx['Transaction ID'],
+    'Transaction Type': tx['Transaction Type'] || 'Income',
+    'Category': tx.Category || tx.Fund || 'Mchango',
+    'Amount Added (TZS)': tx.Amount,
+    'Transaction Date': tx.Date,
+    'Description': tx.Description || '',
+    'Fund': tx.Fund || '',
+    'Added By Name': 'Rekodi ya awali',
+    'Timestamp': tx.Date
+  }));
+  history = history.concat(legacy).sort((a,b) =>
+    new Date(b.Timestamp || b['Transaction Date'] || 0).getTime() -
+    new Date(a.Timestamp || a['Transaction Date'] || 0).getTime()
+  );
+
+  const summaryHtml = `
+    <div style="background:#fff;border:1px solid #e6edf2;border-radius:11px;padding:15px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.05);">
+      <div style="font-size:12px;color:#718096;margin-bottom:5px;">Jumla ya Michango Yangu</div>
+      <strong style="font-size:22px;color:#159957;">${formatCurrency(incomeTotal)}</strong>
+      <div style="font-size:12px;color:#718096;margin:12px 0 5px;">Jumla ya Matumizi</div>
+      <strong style="font-size:20px;color:#d64545;">${formatCurrency(expenseTotal)}</strong>
+    </div>`;
+  if (!history.length) {
+    return summaryHtml + '<p style="color:#999;font-size:13px;text-align:center;padding:24px;">Hakuna historia ya miamala iliyorekodiwa bado.</p>';
   }
-  
-  return transactions.map(tx => {
-    // Item 4/3: endapo "Fund" ina muundo wa mgao (mfano "Hisa:50%, Akiba:50%"),
-    // ionekane wazi ni kiasi gani (TZS) kimeenda kwenye Mfuko upi, siyo asilimia
-    // pekee - hesabu inaoanisha kabisa na mantiki ya "backend" (addTransaction)
-    const fundStr = (tx['Fund'] || '').toString();
-    const txAmount = parseFloat(tx['Amount']) || 0;
+
+  const cards = history.map((h,i) => {
+    const type = String(h['Transaction Type'] || 'Income');
+    const isExpense = type === 'Expense';
+    const amount = parseFloat(h['Amount Added (TZS)']) || 0;
+    const date = mpFormatDateTime(h['Transaction Date'] || h.Timestamp);
+    const addedBy = h['Added By Name'] || 'Haijatajwa';
+    const title = h.Category || (isExpense ? 'Matumizi' : 'Mchango');
+    const description = h.Description ? `<div style="font-size:12px;color:#667085;margin-top:5px;">${mpEscapeHistoryText(h.Description)}</div>` : '';
     let splitHtml = '';
+    const fundStr = String(h.Fund || '');
     if (fundStr.indexOf(':') !== -1 && fundStr.indexOf('%') !== -1) {
       const parts = fundStr.split(',').map(p => p.trim()).filter(Boolean);
-      const parsedParts = parts.map(p => {
-        const m = p.match(/^(.+?):([0-9.]+)%$/);
-        return m ? { fund: m[1].trim(), percent: parseFloat(m[2]) } : null;
-      }).filter(Boolean);
-      if (parsedParts.length > 0) {
-        const totalPercent = parsedParts.reduce((sum, p) => sum + p.percent, 0) || 100;
-        splitHtml = `<div style="font-size:11px; color:#3498db; margin-top:4px; line-height:1.6;">${parsedParts.map(p => {
-          const portionAmount = txAmount * (p.percent / totalPercent);
-          return `${p.fund}: ${p.percent}% (${formatCurrency(portionAmount)})`;
-        }).join('<br>')}</div>`;
+      const parsedParts = parts.map(p => { const m = p.match(/^(.+?):([0-9.]+)%$/); return m ? {fund:m[1].trim(),percent:parseFloat(m[2])} : null; }).filter(Boolean);
+      if (parsedParts.length) {
+        const totalPercent = parsedParts.reduce((sum,p)=>sum+p.percent,0) || 100;
+        splitHtml = `<div style="font-size:11px;color:#3498db;margin-top:4px;line-height:1.6;">${parsedParts.map(p=>`${mpEscapeHistoryText(p.fund)}: ${p.percent}% (${formatCurrency(amount*p.percent/totalPercent)})`).join('<br>')}</div>`;
       }
     }
-    
     return `
-      <div style="padding:12px 14px; background:#fff; border-radius:10px; margin-bottom:8px; box-shadow:0 1px 3px rgba(0,0,0,0.06);">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:13px; font-weight:600;">${tx['Category'] || tx['Fund'] || 'Mchango'}</div>
-            <div style="font-size:11px; color:#999;">${mpFormatDateTime(tx['Date'])}</div>
+      <div class="mp-contribution-history-item${i >= 10 ? ' mp-contribution-history-extra' : ''}" style="display:${i >= 10 ? 'none' : 'block'};padding:12px 14px;background:#fff;border:1px solid #edf0f3;border-radius:10px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:700;color:#263238;">${mpEscapeHistoryText(title)}</div>
+            <div style="font-size:11px;color:#98a2b3;margin-top:3px;">${mpEscapeHistoryText(date)}</div>
+            <div style="font-size:11px;color:#667085;margin-top:4px;">Imeongezwa na: <strong>${mpEscapeHistoryText(addedBy)}</strong></div>
+            ${h['Edited By'] ? `<div style="font-size:11px;color:#8a5a00;margin-top:3px;">Imehaririwa na: <strong>${mpEscapeHistoryText(h['Edited By'])}</strong></div>` : ''}
+            ${h['Deleted By'] ? `<div style="font-size:11px;color:#b42318;margin-top:3px;">Imefutwa na: <strong>${mpEscapeHistoryText(h['Deleted By'])}</strong></div>` : ''}
+            ${String(h.Status||'ACTIVE').toUpperCase()==='DELETED' ? '<div style="font-size:10px;color:#b42318;font-weight:700;margin-top:3px;">Imeondolewa kwenye hesabu</div>' : ''}
           </div>
-          <strong style="color:#27ae60;">+${formatCurrency(tx['Amount'])}</strong>
+          <strong style="white-space:nowrap;color:${String(h.Status||'ACTIVE').toUpperCase()==='DELETED'?'#b42318':(isExpense ? '#d64545' : '#159957')};${String(h.Status||'ACTIVE').toUpperCase()==='DELETED'?'text-decoration:line-through;text-decoration-thickness:2px;':''}">${isExpense ? '-' : '+'}${formatCurrency(amount)}</strong>
         </div>
         ${splitHtml}
-      </div>
-    `;
+        ${description}
+      </div>`;
   }).join('');
+  const managerActivityCards = managerActivityHistory.map((a,i) => {
+    // Owner/admin addition is deleted by setting Status=DELETED; Action remains
+    // MUAMALA UMEONGEZWA so the original audit event is preserved.
+    const deleted = String(a.Status||'ACTIVE').toUpperCase() === 'DELETED' ||
+      String(a.Action||'').toUpperCase().indexOf('IMEFUTWA') !== -1;
+    const type = String(a['Transaction Type']||'Income');
+    const before = Number(a['Amount Before'])||0;
+    const after = Number(a['Amount After'])||0;
+    const increment = Math.max(0, after-before);
+    const amountToShow = increment || (deleted ? Math.max(0,before) : after);
+    const amountHtml = `<span style="${deleted?'text-decoration:line-through;text-decoration-thickness:2px;color:#b42318;':''}">${formatCurrency(amountToShow)}</span>`;
+    const actionLabel = deleted ? 'NYONGEZA YA MUAMALA — IMEFUTWA' : String(a.Action||'Shughuli ya muamala');
+    return `<div class="mp-manager-activity-item" style="padding:11px 14px;background:${deleted?'#fff8f7':'#f8fbff'};border:1px solid ${deleted?'#f2c7c3':'#dce8f5'};border-radius:10px;margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+        <div style="min-width:0;">
+          <div style="font-size:12px;font-weight:700;color:${deleted?'#b42318':'#344054'};">${mpEscapeHistoryText(actionLabel)}</div>
+          <div style="font-size:11px;color:#98a2b3;margin-top:3px;">${mpEscapeHistoryText(mpFormatDateTime(a.Timestamp))}</div>
+          <div style="font-size:11px;color:#667085;margin-top:4px;">Imefanywa na: <strong>${mpEscapeHistoryText(a['Actor Name']||a['Actor Email']||'Msimamizi')}</strong></div>
+          <div style="font-size:11px;color:#667085;margin-top:3px;">${mpEscapeHistoryText(a.Category||'')} · ${mpEscapeHistoryText(type==='Expense'?'Matumizi':'Mapato')}</div>
+          ${a['Description After']?`<div style="font-size:11px;color:#667085;margin-top:3px;">${mpEscapeHistoryText(a['Description After'])}</div>`:''}
+          ${deleted?`<div style="font-size:11px;color:#b42318;font-weight:700;margin-top:5px;">Imefutwa na: ${mpEscapeHistoryText(a['Deleted By']||'Mmiliki/Msimamizi')} · ${mpEscapeHistoryText(mpFormatDateTime(a['Deleted At']||a.Timestamp))}</div><div style="font-size:11px;color:#b42318;font-weight:700;margin-top:3px;">Imeondolewa kwenye hesabu; audit imehifadhiwa</div>`:''}
+        </div>
+        <strong style="white-space:nowrap;color:${deleted?'#b42318':(type==='Expense'?'#d64545':'#159957')};">${type==='Expense'?'-':''}${amountHtml}</strong>
+      </div>
+    </div>`;
+  }).join('');
+  return summaryHtml + `<div style="font-weight:700;font-size:14px;margin:8px 0 10px;">Historia ya Miamala</div>${managerActivityCards}${cards}
+    ${history.length > 10 ? `<button id="mpContributionHistoryMore" onclick="mpShowAllContributionHistory()" style="width:100%;padding:11px;border:1px solid #d8e2ea;background:#fff;color:#2874a6;border-radius:8px;font-weight:700;">Tazama zaidi (${history.length - 10})</button>` : ''}`;
 }
 
 function mpBuildLoanRequestsHtml(requests) {
@@ -6989,19 +7088,53 @@ function loadMemberPortalData() {
       `;
     } else {
       cardsHtml = `
-        <div style="margin-top:14px;">
+        <div style="margin-top:14px; display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px;">
           <div onclick="mpOpenDetailView('contributions')" style="background:#fff; border-radius:10px; padding:20px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,0.08); cursor:pointer;">
             <i class="fas fa-hand-holding-heart" style="font-size:24px; color:#27ae60;"></i>
             <p style="margin:10px 0 0; font-weight:600; font-size:13px;">Michango Yangu</p>
           </div>
+          ${data.isOrganization && data.isLeader && data.canAddTransaction ? `
+            <div onclick="mpOpenDetailView('leaderContribution')" style="background:#eaf7ef; border:1px solid #ccebd7; border-radius:10px; padding:20px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,0.08); cursor:pointer;">
+              <i class="fas fa-plus-circle" style="font-size:24px; color:#219653;"></i>
+              <p style="margin:10px 0 0; font-weight:600; font-size:13px;">Ongeza Muamala</p>
+            </div>
+          ` : ''}
+          ${data.isOrganization && data.isLeader && data.canGenerateReports ? `
+            <div onclick="mpOpenDetailView('leaderReports')" style="background:linear-gradient(145deg,#edf4ff,#dceaff); border:1px solid #c8dcfa; border-radius:10px; padding:20px; text-align:center; box-shadow:0 1px 3px rgba(0,0,0,0.08); cursor:pointer;">
+              <i class="fas fa-file-pdf" style="font-size:24px; color:#2864b4;"></i>
+              <p style="margin:10px 0 0; font-weight:600; font-size:13px; color:#234f91;">Ripoti za Kifedha</p>
+            </div>
+          ` : ''}
+          ${data.isOrganization && data.isLeader && /(katibu|secretary|sekretar|scribe|mwenyekiti|chairman|chairwoman|chairperson|chair\b|m\/kiti|president|rais)/i.test(data.leaderPosition || '') ? `
+            <div onclick="mpOpenDetailView('elections')" style="background:#fff8e8;border:1px solid #f1d69a;border-radius:10px;padding:20px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,0.08);cursor:pointer;">
+              <i class="fas fa-vote-yea" style="font-size:24px;color:#a66b00;"></i><p style="margin:10px 0 0;font-weight:600;font-size:13px;">Uchaguzi wa Viongozi</p>
+            </div>` : ''}
         </div>
       `;
+    }
+
+    let leaderSummaryHtml = '';
+    if (data.isOrganization && !data.isSavingsGroup && data.leaderSummary) {
+      const ls = data.leaderSummary;
+      const summaryItems = [
+        ['Jumla ya Mapato', ls.totalIncome, '#159957'],
+        ['Matumizi', ls.totalExpense, '#d64545'],
+        ['Salio', ls.netBalance, '#2874a6'],
+        ['Wanachama Wote', ls.totalMembers, '#7451a8', true],
+        ['Wanachama Hai', ls.activeMembers, '#159957', true],
+        ['Wanachama Wasio Hai', ls.inactiveMembers, '#d28a22', true]
+      ];
+      leaderSummaryHtml = `<div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:12px;">${summaryItems.map(item => `
+        <div style="background:#fff; border:1px solid #edf0f3; border-radius:9px; padding:12px; min-width:0;">
+          <div style="font-size:11px; color:#718096; margin-bottom:5px;">${item[0]}</div>
+          <strong style="font-size:15px; color:${item[2]};">${item[3] ? Number(item[1] || 0).toLocaleString('sw-TZ') : formatCurrency(item[1] || 0)}</strong>
+        </div>`).join('')}</div>`;
     }
     
     contentEl.innerHTML = `
       <div style="background:#fff; border-radius:10px; padding:16px; margin-top:4px; box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <h4 style="margin:0 0 12px;"><i class="fas fa-chart-pie"></i> Muhtasari wa Kifedha</h4>
-        ${fundsHtml}
+        ${data.isOrganization && !data.isSavingsGroup && data.leaderSummary ? leaderSummaryHtml : fundsHtml}
       </div>
       
       ${cardsHtml}
@@ -7047,12 +7180,15 @@ function mpRenderDetailOverlay(type) {
     requests: 'Maombi ya Mkopo',
     profile: 'Wasifu Wangu',
     loanForm: 'Omba Mkopo Mpya',
-    loanDocs: 'Nyaraka za Mkopo'
+    loanDocs: 'Nyaraka za Mkopo',
+    leaderContribution: 'Ongeza Muamala',
+    leaderReports: 'Ripoti za Kifedha',
+    elections: 'Uchaguzi wa Viongozi'
   };
   
   let bodyHtml = '';
   if (type === 'contributions') {
-    bodyHtml = mpBuildTransactionsHtml((mpLastData && mpLastData.transactions) || []);
+    bodyHtml = mpBuildTransactionsHtml((mpLastData && mpLastData.transactions) || [], (mpLastData && mpLastData.leaderPortalHistory) || [], (mpLastData && mpLastData.managerActivityHistory) || []);
   } else if (type === 'loans') {
     bodyHtml = mpBuildLoansFullHtml((mpLastData && mpLastData.loans) || []);
   } else if (type === 'requests') {
@@ -7063,6 +7199,13 @@ function mpRenderDetailOverlay(type) {
     bodyHtml = mpBuildLoanFormHtml();
   } else if (type === 'loanDocs') {
     bodyHtml = mpBuildLoanDocsHtml();
+  } else if (type === 'leaderContribution') {
+    bodyHtml = mpBuildLeaderContributionFormHtml();
+  }
+  else if (type === 'leaderReports') {
+    bodyHtml = mpBuildLeaderReportsHtml();
+  } else if (type === 'elections') {
+    bodyHtml = mpBuildElectionsHtml();
   }
   
   const overlay = document.createElement('div');
@@ -7079,6 +7222,7 @@ function mpRenderDetailOverlay(type) {
     </div>
   `;
   document.body.appendChild(overlay);
+  if (type === 'elections') mpLoadElections();
   
   if (type === 'profile') {
     renderMemberPortalPersonalInfo((mpLastData && mpLastData.member) || {});
@@ -7103,6 +7247,195 @@ function mpTogglePhotoOptions() {
   if (el) el.classList.toggle('hidden');
 }
 
+function mpBuildLeaderContributionFormHtml() {
+  if (!mpLastData || !mpLastData.isOrganization || !mpLastData.isLeader || !mpLastData.canAddTransaction || mpLastData.isSavingsGroup !== false) {
+    return '<p style="padding:20px; color:#c0392b; text-align:center;">Huna ruhusa ya kutumia sehemu hii.</p>';
+  }
+  const today = formatLocalDateKey(new Date());
+  const members = (mpLastData.leaderSummary && mpLastData.leaderSummary.members || []).slice().sort((a,b) =>
+    String(a.fullName || a.memberId).localeCompare(String(b.fullName || b.memberId), 'sw', {sensitivity:'base'}));
+  const memberOptions = members.map(m => `<option value="${String(m.memberId || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}">${String(m.fullName || m.memberId || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</option>`).join('');
+  return `
+    <div style="background:#fff; border-radius:12px; padding:18px; box-shadow:0 2px 8px rgba(0,0,0,.06);">
+      <div style="background:#eef7ff; border-radius:9px; padding:12px; margin-bottom:14px; font-size:13px; color:#315b7d;">
+        <i class="fas fa-user-shield"></i> Unaweza kuongeza MAPATO au MATUMIZI kwa akaunti hii. Ruhusa hii ni ya kuongeza pekee; huwezi kuhariri au kufuta miamala.
+      </div>
+      <div style="margin-bottom:13px;">
+        <label for="mpLeaderTxnType" style="display:block; font-weight:600; margin-bottom:6px;">Aina ya Muamala *</label>
+        <select id="mpLeaderTxnType" onchange="mpToggleLeaderTxnFields()" style="width:100%; box-sizing:border-box; padding:11px; border:1px solid #dce3ea; border-radius:8px; background:#fff;">
+          <option value="Income">MAPATO</option><option value="Expense">MATUMIZI</option>
+        </select>
+      </div>
+      <div id="mpLeaderMemberGroup" style="margin-bottom:13px;">
+        <label for="mpLeaderTxnMember" style="display:block; font-weight:600; margin-bottom:6px;">Mwanachama *</label>
+        <select id="mpLeaderTxnMember" style="width:100%; padding:11px; border:1px solid #dce3ea; border-radius:8px; background:#fff;">
+          <option value="">-- Chagua Mwanachama --</option>${memberOptions}
+        </select>
+      </div>
+      <div id="mpLeaderCategoryGroup" style="margin-bottom:13px;">
+        <label for="mpLeaderTxnCategory" style="display:block; font-weight:600; margin-bottom:6px;">Kategoria</label>
+        <select id="mpLeaderTxnCategory" disabled style="width:100%; padding:11px; border:1px solid #dce3ea; border-radius:8px; background:#f5f7fa;"><option value="Membership Fee">Ada ya Uanachama</option></select>
+      </div>
+      <div style="margin-bottom:13px;">
+        <label for="mpLeaderTxnAmount" style="display:block; font-weight:600; margin-bottom:6px;">Kiasi (TZS) *</label>
+        <input id="mpLeaderTxnAmount" type="number" min="1" step="0.01" inputmode="decimal" placeholder="Weka kiasi" style="width:100%; box-sizing:border-box; padding:11px; border:1px solid #dce3ea; border-radius:8px;">
+      </div>
+      <div style="margin-bottom:13px;">
+        <label for="mpLeaderTxnDate" style="display:block; font-weight:600; margin-bottom:6px;">Tarehe *</label>
+        <input id="mpLeaderTxnDate" type="date" value="${today}" style="width:100%; box-sizing:border-box; padding:11px; border:1px solid #dce3ea; border-radius:8px;">
+      </div>
+      <div style="margin-bottom:16px;">
+        <label for="mpLeaderTxnDescription" style="display:block; font-weight:600; margin-bottom:6px;">Maelezo (Si lazima kwa mapato; lazima kwa matumizi)</label>
+        <textarea id="mpLeaderTxnDescription" rows="3" placeholder="Maelezo ya muamala..." style="width:100%; box-sizing:border-box; padding:11px; border:1px solid #dce3ea; border-radius:8px;"></textarea>
+      </div>
+      <button id="mpLeaderTxnSubmit" onclick="mpSubmitLeaderContribution()" style="width:100%; background:#159957; color:#fff; border:0; border-radius:9px; padding:13px; font-weight:700; cursor:pointer;"><i class="fas fa-save"></i> Hifadhi Muamala</button>
+    </div>`;
+}
+
+function mpToggleLeaderTxnFields() {
+  const isIncome = document.getElementById('mpLeaderTxnType')?.value === 'Income';
+  const memberGroup = document.getElementById('mpLeaderMemberGroup');
+  const categoryGroup = document.getElementById('mpLeaderCategoryGroup');
+  const memberSelect = document.getElementById('mpLeaderTxnMember');
+  if (memberGroup) memberGroup.style.display = 'block';
+  if (categoryGroup) categoryGroup.style.display = isIncome ? 'block' : 'none';
+  const memberLabel = document.querySelector('label[for="mpLeaderTxnMember"]');
+  if (memberLabel) memberLabel.textContent = isIncome ? 'Mwanachama *' : 'Mwanachama (Si lazima kwa matumizi)';
+  if (memberSelect) {
+    memberSelect.required = isIncome;
+    memberSelect.value = '';
+  }
+}
+
+function mpSubmitLeaderContribution() {
+  if (!mpLastData || !mpLastData.isOrganization || !mpLastData.isLeader || !mpLastData.canAddTransaction || mpLastData.isSavingsGroup !== false) {
+    Notiflix.Notify.failure('Huna ruhusa ya kuongeza muamala'); return;
+  }
+  const type = document.getElementById('mpLeaderTxnType')?.value;
+  const memberId = document.getElementById('mpLeaderTxnMember')?.value || '';
+  const amount = document.getElementById('mpLeaderTxnAmount');
+  const date = document.getElementById('mpLeaderTxnDate');
+  const description = document.getElementById('mpLeaderTxnDescription')?.value || '';
+  if (!['Income','Expense'].includes(type)) { Notiflix.Notify.failure('Chagua aina sahihi ya muamala'); return; }
+  if (!amount || !amount.value || Number(amount.value) <= 0 || !date || !date.value) {
+    Notiflix.Notify.failure('Weka kiasi sahihi na tarehe ya muamala'); return;
+  }
+  if (type === 'Income' && !memberId) { Notiflix.Notify.failure('Chagua mwanachama'); return; }
+  if (type === 'Expense' && !memberId && !description.trim()) { Notiflix.Notify.failure('Kwa MATUMIZI, chagua mwanachama au jaza maelezo. Huwezi kuacha vyote wazi.'); return; }
+  const btn = document.getElementById('mpLeaderTxnSubmit');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Inahifadhi...'; }
+  const leaderPayloadFingerprint = JSON.stringify({type:type,memberId:memberId,amount:String(amount.value),date:date.value,description:description});
+  const leaderRequestStorageKey = 'pendingLeaderContribution_' + mpDbId + '_' + mpMemberId;
+  let leaderRequestId = '';
+  try {
+    const pending = JSON.parse(localStorage.getItem(leaderRequestStorageKey) || 'null');
+    if (pending && pending.requestId) {
+      if (pending.fingerprint !== leaderPayloadFingerprint) {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save"></i> Hifadhi Muamala'; }
+        Notiflix.Notify.failure('Kuna ombi la awali ambalo bado halijathibitishwa. Rudia kutuma taarifa zilezile kwanza ili kuzuia kuhesabu mara mbili.');
+        return;
+      }
+      leaderRequestId = pending.requestId;
+    }
+    if (!leaderRequestId) {
+      leaderRequestId = 'LREQ_' + Date.now() + '_' + Math.random().toString(36).slice(2,12);
+      localStorage.setItem(leaderRequestStorageKey, JSON.stringify({fingerprint:leaderPayloadFingerprint,requestId:leaderRequestId}));
+    }
+  } catch(storageError) {
+    leaderRequestId = 'LREQ_' + Date.now() + '_' + Math.random().toString(36).slice(2,12);
+  }
+  fetchWithTimeout(SCRIPT_URL, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'registerLeaderPortalContribution', dbId: mpDbId, leaderId: mpMemberId,
+      requestId: leaderRequestId,
+      targetMemberId: memberId,
+      transactionData: {
+        transactionType: type, amount: amount.value, date: date.value,
+        category: type === 'Income' ? 'Membership Fee' : '',
+        description: description, currency: 'TZS'
+      }
+    })
+  }).then(res => res.json()).then(data => {
+    if (data.status !== 'success') throw new Error(data.message || 'Imeshindwa kuhifadhi muamala');
+    Notiflix.Notify.success(data.message || 'Muamala umehifadhiwa kikamilifu');
+    try { localStorage.removeItem(leaderRequestStorageKey); } catch(ignore) {}
+    loadMemberPortalData();
+    mpCloseDetailView();
+  }).catch(err => {
+    Notiflix.Notify.failure(err.message || 'Hitilafu ya kuhifadhi');
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save"></i> Hifadhi Muamala'; }
+  });
+}
+
+function mpBuildElectionsHtml(){
+  if(!mpLastData||!mpLastData.isLeader)return '<p>Huna ruhusa ya kusimamia uchaguzi.</p>';
+  return `<div id="mpElectionManager" style="background:#fff;border-radius:12px;padding:16px;border:1px solid #e5eaf0;"><p><i class="fas fa-spinner fa-spin"></i> Inapakia taarifa za uchaguzi...</p></div>`;
+}
+function mpElectionPost(action,extra){return fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify(Object.assign({action:action,dbId:mpDbId,memberId:mpMemberId},extra||{}))}).then(r=>r.json());}
+function mpLoadElections(){mpElectionPost('electionGetManagementData').then(d=>{const el=document.getElementById('mpElectionManager');if(!el)return;if(d.status!=='success')throw new Error(d.message||'Imeshindikana');window.mpElectionData=d;el.innerHTML=mpRenderElections(d);}).catch(e=>{const el=document.getElementById('mpElectionManager');if(el)el.innerHTML='<p style="color:#b42318">'+mpEscapeHistoryText(e.message)+'</p>';});}
+function mpRenderElections(d){let html='';if(d.secretary){html+=`<h3>Katibu: Andaa wagombea</h3><p style="font-size:13px;color:#667085">Chagua nafasi na wanachama wawili wenye picha za wasifu. Orodha itafungwa baada ya kuiwasilisha. Ikiwa Mwenyekiti ataikataa, sababu itaonekana hapa; utaandaa orodha mpya.</p><div id="mpElectionPositions"><div class="mp-election-position" style="border:1px solid #e5e7eb;border-radius:9px;padding:10px;margin:10px 0"><input class="mp-election-title" placeholder="Jina la nafasi, mfano MWENYEKITI" style="width:100%;padding:10px;margin-bottom:8px"><div class="mp-election-candidates">${(d.members||[]).map(m=>`<div style="padding:9px;border-bottom:1px solid #edf0f3"><label style="display:flex;align-items:center;gap:9px"><input type="checkbox" value="${mpEscapeHistoryText(m.id)}" style="width:18px;height:18px"><img src="${mpEscapeHistoryText(m.photo||'')}" style="width:42px;height:42px;object-fit:cover;border-radius:50%;background:#eef2f6;${m.photo?'':'display:none;'}"><span>${mpEscapeHistoryText(m.name)}</span></label><label style="display:block;margin:6px 0 0 28px;font-size:12px;color:#667085">${m.photo?'Picha ya wasifu itatumika; unaweza kuchagua nyingine:':'Pakia picha ya mgombea (inahitajika):'} <input type="file" accept="image/*" onchange="mpElectionHandleCandidatePhoto(this,'${mpEscapeHistoryText(m.id)}')" style="max-width:100%;font-size:12px"></label><small class="mp-election-photo-status" data-member="${mpEscapeHistoryText(m.id)}">${m.photo?'Picha ya wasifu ipo':'Bado hakuna picha ya mgombea'}</small></div>`).join('')}</div><small>Chagua wagombea wawili tu. Wanachama wasio na picha hawawezi kuchaguliwa.</small></div></div><button onclick="mpElectionAddPosition()" style="padding:9px 12px">+ Ongeza nafasi</button><button onclick="mpElectionSaveDraft()" style="padding:9px 12px;background:#176b45;color:white;border:0;border-radius:7px">Hifadhi Rasimu</button><label style="display:flex;gap:9px;align-items:flex-start;margin:12px 0;font-size:13px;color:#344054"><input id="mpElectionAgreement" type="checkbox" style="margin-top:2px"><span>Nathibitisha kuwa majina ya wagombea niliyoyaandaa yamekubaliwa na wanachama kwa ujumla.</span></label><button onclick="mpElectionSubmit()" style="padding:9px 12px;background:#175cd3;color:white;border:0;border-radius:7px">Wasilisha kwa Mwenyekiti</button><input id="mpElectionNo" type="hidden" value="">`;}if(d.chair){html+=`<hr style="margin:20px 0"><h3>Mwenyekiti: Kagua na simamia uchaguzi</h3><p style="font-size:13px;color:#667085">Kagua majina na picha za wagombea. Unaweza kukataa orodha kwa kuandika sababu, au kuweka muda na kuunda kiungo cha kupigia kura.</p>`;}html+='<div id="mpElectionList">';(d.elections||[]).forEach(e=>{const no=String(e['Election No']);const positions={};(e.Candidates||[]).forEach(c=>(positions[c.Position]||(positions[c.Position]=[])).push(c));html+=`<div style="border:1px solid #e5e7eb;border-radius:9px;padding:12px;margin:10px 0"><b>Uchaguzi ${mpEscapeHistoryText(no)}</b> — ${mpEscapeHistoryText(e.Status)}<p style="font-size:12px">Nafasi: ${Object.keys(positions).map(mpEscapeHistoryText).join(', ')||'Bado hakuna nafasi'}</p>`;if(d.chair&&(e.Status==='Submitted'||e.Status==='Rejected'||e.Status==='Scheduled'||e.Status==='Open'||e.Status==='Finalized')){Object.keys(positions).forEach(pos=>{html+=`<section style="border-top:1px solid #edf0f3;padding:10px 0"><b>${mpEscapeHistoryText(pos)}</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:8px">${positions[pos].map(c=>`<div style="border:1px solid #e5e7eb;border-radius:8px;padding:9px;text-align:center"><img src="${mpEscapeHistoryText(c.Photo)}" alt="Picha ya mgombea" style="width:68px;height:68px;object-fit:cover;border-radius:50%"><div style="font-weight:700;margin-top:6px">${mpEscapeHistoryText(c['Candidate Name'])}</div><small>${mpEscapeHistoryText(c['Candidate Member ID'])}</small></div>`).join('')}</div></section>`;});}if(d.secretary&&e.Status==='Draft')html+=`<button onclick="mpElectionLoadDraft('${no}')" style="padding:9px 12px;background:#176b45;color:white;border:0;border-radius:7px">Endelea Kuhariri Rasimu</button>`;if(d.secretary&&e.Status==='Rejected')html+=`<div style="background:#fff4f2;border:1px solid #f3c2bb;padding:10px;border-radius:8px;margin:8px 0"><b>Sababu ya kukataliwa na Mwenyekiti:</b><p style="margin:5px 0">${mpEscapeHistoryText(e['Rejection Reason']||'Sababu haijawekwa')}</p><small>Orodha hii imefungwa. Andaa rasimu mpya ili kuwasilisha tena.</small></div>`;if(d.chair&&e.Status==='Submitted')html+=`<label style="display:block;margin:10px 0 5px;font-weight:600">Sababu ya kukataa (ikiwa kuna kasoro)</label><textarea id="er_${no}" rows="3" maxlength="1000" placeholder="Andika sababu itakayoonekana kwa Katibu..." style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #d0d5dd;border-radius:8px"></textarea><button onclick="mpElectionReject('${no}')" style="padding:9px 12px;background:#b42318;color:white;border:0;border-radius:7px;margin:8px 0">Kataa Orodha na Tuma Sababu</button><div style="border-top:1px solid #edf0f3;padding-top:10px;margin-top:8px"><label>Mwanzo <input type="datetime-local" id="es_${no}_s"></label><label> Mwisho <input type="datetime-local" id="es_${no}_e"></label><button onclick="mpElectionCreateLink('${no}')" style="padding:9px 12px;background:#176b45;color:white;border:0;border-radius:7px">Create Election Link (Kubali Orodha)</button></div>`;if(d.chair&&e.Status==='Scheduled')html+=`<p><a href="https://financial.siwitisoftware.com/${no}/election" target="_blank" rel="noopener">Fungua kiungo</a></p><button onclick="mpElectionShareLink('${no}')">Share Link</button><button onclick="mpElectionCopyLink('${no}')">Copy Link</button><button onclick="mpElectionReset('${no}')">Reset (kabla ya kuanza)</button><label>Ongeza muda hadi <input type="datetime-local" id="ee_${no}"></label><button onclick="mpElectionExtend('${no}')">Ongeza muda</button>`;html+='</div>';});html+='</div>';return html;}
+
+function mpElectionLoadDraft(no){const e=(window.mpElectionData&&window.mpElectionData.elections||[]).find(x=>String(x['Election No'])===String(no));if(!e||e.Status!=='Draft')return Notiflix.Notify.failure('Rasimu hii haiwezi kuhaririwa');const box=document.getElementById('mpElectionPositions');if(!box)return;const first=box.querySelector('.mp-election-position'),options=first?first.querySelector('.mp-election-candidates').innerHTML:'';const groups={};(e.Candidates||[]).forEach(c=>(groups[c.Position]||(groups[c.Position]=[])).push(c));box.innerHTML='';Object.keys(groups).forEach(position=>{const div=document.createElement('div');div.className='mp-election-position';div.style.cssText='border:1px solid #e5e7eb;border-radius:9px;padding:10px;margin:10px 0';div.innerHTML='<input class="mp-election-title" style="width:100%;padding:10px;margin-bottom:8px"><div class="mp-election-candidates">'+options+'</div><small>Chagua wagombea wawili tu.</small>';div.querySelector('.mp-election-title').value=position;const ids=groups[position].map(c=>String(c['Candidate Member ID']));div.querySelectorAll('.mp-election-candidates input[type=checkbox]').forEach(ch=>{if(ids.indexOf(String(ch.value))>=0)ch.checked=true;});groups[position].forEach(c=>{const m=(window.mpElectionData.members||[]).find(x=>String(x.id)===String(c['Candidate Member ID']));if(!m||!m.photo||m.photo!==c.Photo)window.mpElectionCandidatePhotos[String(c['Candidate Member ID'])]=c.Photo;});box.appendChild(div);});document.getElementById('mpElectionNo').value=no;document.getElementById('mpElectionAgreement').checked=false;box.scrollIntoView({behavior:'smooth',block:'start'});Notiflix.Notify.success('Rasimu imefunguliwa kwa ajili ya kuendelea kuhariri.');}
+function mpElectionAddPosition(){const box=document.getElementById('mpElectionPositions');if(!box)return;const div=document.createElement('div');div.className='mp-election-position';div.style.cssText='border:1px solid #e5e7eb;border-radius:9px;padding:10px;margin:10px 0';const first=box.querySelector('.mp-election-candidates');div.innerHTML='<input class="mp-election-title" placeholder="Jina la nafasi" style="width:100%;padding:10px;margin-bottom:8px"><div class="mp-election-candidates">'+(first?first.innerHTML:'')+'</div><small>Chagua wagombea wawili tu.</small>';box.appendChild(div);}
+window.mpElectionCandidatePhotos=window.mpElectionCandidatePhotos||{};
+function mpElectionHandleCandidatePhoto(input,memberId){const file=input&&input.files&&input.files[0];if(!file)return;if(!file.type||!file.type.startsWith('image/')){Notiflix.Notify.failure('Chagua faili la picha pekee');input.value='';return;}if(file.size>20*1024*1024){Notiflix.Notify.failure('Picha imezidi 20MB. Chagua picha ndogo.');input.value='';return;}const url=URL.createObjectURL(file),img=new Image();img.onload=function(){URL.revokeObjectURL(url);const max=400;let w=img.width,h=img.height;if(w>h&&w>max){h=Math.round(h*max/w);w=max;}else if(h>=w&&h>max){w=Math.round(w*max/h);h=max;}const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);let uri=canvas.toDataURL('image/jpeg',0.82);if(typeof shrinkDataUriUnderCellLimit==='function')uri=shrinkDataUriUnderCellLimit(canvas,false,uri);if(!uri||uri.length>50000){Notiflix.Notify.failure('Picha bado ni kubwa. Chagua picha ndogo zaidi.');return;}window.mpElectionCandidatePhotos[String(memberId)]=uri;document.querySelectorAll('.mp-election-photo-status').forEach(el=>{if(el.getAttribute('data-member')===String(memberId))el.textContent='Picha imeandaliwa na kubanwa kwa matumizi ya uchaguzi';});const preview=input.closest('div').querySelector('img');if(preview){preview.src=uri;preview.style.display='inline-block';}Notiflix.Notify.success('Picha ya mgombea imebanwa na iko tayari.');};img.onerror=function(){URL.revokeObjectURL(url);Notiflix.Notify.failure('Imeshindwa kusoma picha hiyo');};img.src=url;input.value='';}
+function mpElectionSaveDraft(){const blocks=[...document.querySelectorAll('#mpElectionPositions .mp-election-position')],positions=blocks.map(b=>({position:b.querySelector('.mp-election-title').value.trim(),candidates:[...b.querySelectorAll('.mp-election-candidates input[type=checkbox]:checked')].map(o=>o.value)}));mpElectionPost('electionSaveDraftCandidates',{electionNo:document.getElementById('mpElectionNo').value,positions:positions,candidatePhotos:window.mpElectionCandidatePhotos||{}}).then(d=>{if(d.status!=='success')throw new Error(d.message);document.getElementById('mpElectionNo').value=d.electionNo;Notiflix.Notify.success(d.message);}).catch(e=>Notiflix.Notify.failure(e.message));}
+function mpElectionSubmit(){const no=document.getElementById('mpElectionNo').value;if(!no)return Notiflix.Notify.failure('Hifadhi rasimu kwanza');const agreed=document.getElementById('mpElectionAgreement');if(!agreed||!agreed.checked)return Notiflix.Notify.failure('Thibitisha kuwa wanachama wamekubaliana na majina haya');mpElectionPost('electionSubmitCandidates',{electionNo:no,confirmedAgreement:true}).then(d=>{if(d.status!=='success')throw new Error(d.message);Notiflix.Notify.success(d.message);mpLoadElections();}).catch(e=>Notiflix.Notify.failure(e.message));}
+function mpElectionReject(no){const field=document.getElementById('er_'+no),reason=field?field.value.trim():'';if(reason.length<5)return Notiflix.Notify.failure('Andika sababu ya kukataa kwa angalau herufi 5');if(!confirm('Una uhakika unataka kukataa orodha hii na kumtumia Katibu sababu?'))return;mpElectionPost('electionChairRejectCandidates',{electionNo:no,reason:reason}).then(d=>{if(d.status!=='success')throw new Error(d.message);Notiflix.Notify.success(d.message);mpLoadElections();}).catch(e=>Notiflix.Notify.failure(e.message));}
+function mpElectionCreateLink(no){const s=document.getElementById('es_'+no+'_s').value,e=document.getElementById('es_'+no+'_e').value;if(!s||!e)return Notiflix.Notify.failure('Weka muda wa kuanza na kumaliza');mpElectionPost('electionChairCreateLink',{electionNo:no,startsAt:s,endsAt:e}).then(d=>{if(d.status!=='success')throw new Error(d.message);Notiflix.Notify.success(d.message);mpElectionCopyLink(no);mpLoadElections();}).catch(e=>Notiflix.Notify.failure(e.message));}
+function mpElectionCopyLink(no){const url='https://financial.siwitisoftware.com/'+no+'/election';if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>Notiflix.Notify.success('Kiungo kimenakiliwa')).catch(()=>Notiflix.Notify.failure('Imeshindikana kunakili kiungo'));else Notiflix.Notify.failure('Kifaa hiki hakiruhusu kunakili kiungo moja kwa moja');}
+function mpElectionShareLink(no){const url='https://financial.siwitisoftware.com/'+no+'/election';if(navigator.share)navigator.share({title:'Uchaguzi wa Viongozi',text:'Tafadhali shiriki katika uchaguzi wa viongozi.',url:url}).catch(()=>{});else mpElectionCopyLink(no);}
+function mpElectionReset(no){if(!confirm('Una uhakika unataka kufanya reset kabla ya uchaguzi kuanza?'))return;mpElectionPost('electionChairReset',{electionNo:no}).then(d=>{if(d.status!=='success')throw new Error(d.message);Notiflix.Notify.success(d.message);mpLoadElections();}).catch(e=>Notiflix.Notify.failure(e.message));}
+function mpElectionExtend(no){const end=document.getElementById('ee_'+no).value;if(!end)return Notiflix.Notify.failure('Weka muda mpya');mpElectionPost('electionChairAdjustTime',{electionNo:no,endsAt:end}).then(d=>{if(d.status!=='success')throw new Error(d.message);Notiflix.Notify.success(d.message);mpLoadElections();}).catch(e=>Notiflix.Notify.failure(e.message));}
+
+function mpBuildLeaderReportsHtml() {
+  if (!mpLastData || !mpLastData.isOrganization || !mpLastData.isLeader || !mpLastData.canGenerateReports) return '<p style="padding:20px;text-align:center;color:#b42318;">Huna ruhusa ya kutengeneza ripoti.</p>';
+  return `
+    <div style="background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.08);">
+      <h4 style="margin:0 0 10px;"><i class="fas fa-calendar-alt"></i> Muda wa Ripoti (Hiari)</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div><label for="mpReportStart" style="display:block;font-size:13px;margin-bottom:5px;">Kuanzia</label><input id="mpReportStart" type="date" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #dce3ea;border-radius:8px;"></div>
+        <div><label for="mpReportEnd" style="display:block;font-size:13px;margin-bottom:5px;">Hadi</label><input id="mpReportEnd" type="date" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #dce3ea;border-radius:8px;"></div>
+      </div>
+      <button type="button" onclick="mpClearReportDates()" style="width:100%;margin-top:9px;background:#eef1f5;border:0;border-radius:8px;padding:9px;color:#344054;"><i class="fas fa-times"></i> Futa Muda</button>
+      <div style="border-top:1px solid #edf0f3;margin:16px 0;"></div>
+      <h4 style="margin:0 0 8px;"><i class="fas fa-file-pdf"></i> Ripoti Kamili</h4>
+      <p style="font-size:12px;color:#667085;margin:0 0 10px;">Ripoti ya Mapato na Matumizi yote kwa kipindi kilichochaguliwa.</p>
+      <button id="mpFullReportBtn" type="button" onclick="mpGenerateLeaderReport('full')" style="width:100%;background:#159957;color:#fff;border:0;border-radius:8px;padding:12px;font-weight:700;"><i class="fas fa-file-pdf"></i> Unda Ripoti Kamili</button>
+      <div style="border-top:1px solid #edf0f3;margin:16px 0;"></div>
+      <h4 style="margin:0 0 8px;"><i class="fas fa-filter"></i> Ripoti kwa Aina</h4>
+      <label for="mpReportType" style="display:block;font-size:13px;margin-bottom:5px;">Chagua Aina ya Ripoti</label>
+      <select id="mpReportType" style="width:100%;padding:11px;border:1px solid #dce3ea;border-radius:8px;background:#fff;">
+        <option value="Income">Ripoti ya Mapato</option><option value="Expense">Ripoti ya Matumizi</option>
+      </select>
+      <button id="mpTypeReportBtn" type="button" onclick="mpGenerateLeaderReport('type')" style="width:100%;margin-top:10px;background:#2874a6;color:#fff;border:0;border-radius:8px;padding:12px;font-weight:700;"><i class="fas fa-chart-line"></i> Unda Ripoti kwa Aina</button>
+    </div>`;
+}
+function mpClearReportDates() {
+  const start=document.getElementById('mpReportStart'), end=document.getElementById('mpReportEnd');
+  if(start) start.value=''; if(end) end.value='';
+}
+function mpGenerateLeaderReport(kind) {
+  if(!mpLastData || !mpLastData.isOrganization || !mpLastData.isLeader) { Notiflix.Notify.failure('Huna ruhusa ya kutengeneza ripoti'); return; }
+  const startDate=document.getElementById('mpReportStart')?.value || 'all';
+  const endDate=document.getElementById('mpReportEnd')?.value || 'all';
+  if((startDate!=='all' && endDate==='all') || (startDate==='all' && endDate!=='all')) { Notiflix.Notify.failure('Weka tarehe zote mbili: Kuanzia na Hadi'); return; }
+  if(startDate!=='all' && endDate!=='all' && startDate>endDate) { Notiflix.Notify.failure('Tarehe ya Kuanzia haiwezi kuwa baada ya tarehe ya mwisho'); return; }
+  const button=document.getElementById(kind==='full'?'mpFullReportBtn':'mpTypeReportBtn'), original=button?button.innerHTML:'';
+  if(button){button.disabled=true;button.innerHTML='<i class="fas fa-spinner fa-spin"></i> Inatengeneza...';}
+  fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({
+    action:'generateMemberPortalFinancialReport',dbId:mpDbId,memberId:mpMemberId,reportKind:kind,
+    reportType:kind==='type'?(document.getElementById('mpReportType')?.value||'Income'):'',
+    startDate:startDate,endDate:endDate
+  })}).then(res=>res.json()).then(data=>{
+    if(data.status!=='success') throw new Error(data.message||'Imeshindwa kutengeneza ripoti');
+    forceDownloadPDF(data.pdfBase64,data.fileName,data.mimeType,data.downloadUrl);
+    Notiflix.Notify.success('Ripoti imetengenezwa kikamilifu');
+  }).catch(err=>Notiflix.Notify.failure(err.message||'Hitilafu ya kutengeneza ripoti'))
+    .finally(()=>{if(button){button.disabled=false;button.innerHTML=original;}});
+}
+
 function mpBuildProfileHtml(member) {
   const photoHtml = member['Profile Picture']
     ? `<img src="${member['Profile Picture']}" style="width:100%; height:100%; object-fit:cover;">`
@@ -7119,6 +7452,7 @@ function mpBuildProfileHtml(member) {
         </button>
       </div>
       <h3 style="margin:12px 0 4px;">${member['Full Name'] || ''}</h3>
+      <div style="font-size:13px;font-weight:700;color:#2874a6;margin-top:2px;">${mpLastData && mpLastData.isLeader ? mpEscapeHistoryText(mpLastData.leaderPosition || 'Kiongozi') : 'Member'}</div>
       <div id="mpPhotoOptions" class="hidden" style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:8px;">
         <button onclick="document.getElementById('mpPhotoUploadInput').click()" style="background:#f0f2f5; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px;">
           <i class="fas fa-image"></i> Pakia Picha
@@ -11303,7 +11637,8 @@ function submitMultipleOrgTransactionsSequentially(transactionsList, index, tall
       action: 'registerTransaction',
       dbId: currentDbId,
       transactionData: transactionsList[index],
-      accountType: currentAccountType
+      accountType: currentAccountType,
+      actorEmail: currentUserEmail
     })
   })
   .then(res => res.json())
@@ -11395,7 +11730,8 @@ function submitMultipleOrgTransactionsSequentially(transactionsList, index, tall
       action: 'registerTransaction',
       dbId: currentDbId,
       transactionData: transactionData,
-      accountType: currentAccountType
+      accountType: currentAccountType,
+      actorEmail: currentUserEmail
     })
   })
   .then(res => res.json())
@@ -12282,6 +12618,9 @@ function loadCachedTransactions() {
           <td><span class="status-badge ${statusClass}">${displayStatus}</span></td>
           <td>
             <div class="table-actions">
+              <button class="btn btn-sm btn-info" onclick="viewTransactionHistory('${fullTransactionId}')" title="Tazama historia">
+                <i class="fas fa-history"></i>
+              </button>
               <button class="btn btn-sm btn-primary" onclick="editTransaction('${fullTransactionId}')" title="Hariri">
                 <i class="fas fa-edit"></i>
               </button>
@@ -12324,6 +12663,9 @@ function loadCachedTransactions() {
           <td><span class="status-badge ${statusClass}">${displayStatus}</span></td>
           <td>
             <div class="table-actions">
+              <button class="btn btn-sm btn-info" onclick="viewTransactionHistory('${fullTransactionId}')" title="Tazama historia">
+                <i class="fas fa-history"></i>
+              </button>
               <button class="btn btn-sm btn-primary" onclick="editTransaction('${fullTransactionId}')" title="Hariri">
                 <i class="fas fa-edit"></i>
               </button>
@@ -12338,7 +12680,82 @@ function loadCachedTransactions() {
   }
 }
     
-    function editTransaction(transactionId) {
+    
+function closeTransactionHistoryModal() {
+  const el = document.getElementById('transactionHistoryModal');
+  if (el) el.remove();
+}
+
+function viewTransactionHistory(transactionId) {
+  if (!transactionId) return;
+  const old = document.getElementById('transactionHistoryModal');
+  if (old) old.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'transactionHistoryModal';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:10020;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:14px;';
+  overlay.innerHTML = '<div style="background:#fff;border-radius:12px;width:min(760px,100%);max-height:85vh;overflow:auto;padding:18px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><h3 style="margin:0;font-size:17px;">Historia ya Muamala</h3><button onclick="closeTransactionHistoryModal()" style="border:0;background:#f1f3f5;border-radius:7px;padding:7px 11px;font-size:18px;">&times;</button></div><p style="font-size:12px;color:#667085;">ID: '+mpEscapeHistoryText(transactionId)+'</p><div id="transactionHistoryModalBody" style="padding:12px 0;text-align:center;color:#667085;">Inapakia historia...</div></div>';
+  overlay.addEventListener('click', e => { if (e.target === overlay) closeTransactionHistoryModal(); });
+  document.body.appendChild(overlay);
+  fetchWithTimeout(SCRIPT_URL, {
+    method:'POST',
+    body:JSON.stringify({action:'getLeaderPortalTransactionHistory',dbId:currentDbId,transactionId:transactionId,actorEmail:currentUserEmail})
+  }).then(r=>r.json()).then(data=>{
+    const body=document.getElementById('transactionHistoryModalBody');
+    if (!body) return;
+    if (data.status !== 'success') { body.textContent=data.message || 'Imeshindwa kupakia historia'; return; }
+    const history=data.history || [];
+    if (!history.length) { body.innerHTML='<p style="padding:20px;color:#98a2b3;">Hakuna historia ya ziada iliyorekodiwa kwa muamala huu.</p>'; return; }
+    body.innerHTML=history.map(h=>`
+      <div style="text-align:left;border:1px solid #e8edf2;border-radius:9px;padding:12px;margin-bottom:8px;${String(h.Status||'ACTIVE').toUpperCase()==='DELETED'?'background:#fff7f7;opacity:.78;':''}">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;"><strong>${mpEscapeHistoryText(h['Transaction Type']||'')} · ${mpEscapeHistoryText(h.Category||'')}</strong><strong>${formatCurrency(h['Amount Added (TZS)'])}</strong></div>
+        <div style="font-size:12px;color:#667085;margin-top:5px;">Tarehe ya muamala: ${mpEscapeHistoryText(mpFormatHistoryDate(h['Transaction Date']||h.Timestamp))}</div>
+        <div style="font-size:12px;color:#667085;margin-top:4px;">Aliyeingiza: <strong>${mpEscapeHistoryText(h['Added By Name']||'-')}</strong></div>
+        <div style="font-size:12px;color:#667085;margin-top:3px;">Muda wa kurekodiwa (saa ya kifaa): <strong>${mpEscapeHistoryText(mpFormatHistoryTime(h.Timestamp))}</strong></div>
+        ${h['Edited By']?`<div style="font-size:12px;color:#8a5a00;margin-top:4px;">Aliyehariri: <strong>${mpEscapeHistoryText(h['Edited By'])}</strong> · ${mpEscapeHistoryText(mpFormatDateTime(h['Edited At']))}</div>`:''}
+        ${h['Deleted By']?`<div style="font-size:12px;color:#b42318;margin-top:4px;">Aliyefuta: <strong>${mpEscapeHistoryText(h['Deleted By'])}</strong> · ${mpEscapeHistoryText(mpFormatDateTime(h['Deleted At']))}</div>`:''}
+        ${h.Description?`<div style="font-size:12px;margin-top:5px;">Maelezo: ${mpEscapeHistoryText(h.Description)}</div>`:''}
+        ${h['History Source']==='OWNER_ADMIN_ACTIVITY'?`<div style="font-size:11px;color:#175cd3;margin-top:5px;font-weight:700;">Shughuli ya Mmiliki/Msimamizi</div>`:''}
+        ${(h.Audit||[]).map(a=>`<div style="font-size:11px;color:#667085;border-top:1px dashed #e5e7eb;margin-top:7px;padding-top:6px;">${mpEscapeHistoryText(a.Action)} · ${mpEscapeHistoryText(a['Actor Name']||a['Actor Email'])} · ${mpEscapeHistoryText(mpFormatDateTime(a.Timestamp))}: ${mpEscapeHistoryText(a['Before Amount'])} → ${mpEscapeHistoryText(a['After Amount'])}</div>`).join('')}
+        ${String(h.Status||'ACTIVE').toUpperCase()!=='DELETED' && (h['History Source']!=='OWNER_ADMIN_ACTIVITY' || h['Can Manage'])?`<div style="display:flex;gap:7px;margin-top:10px;"><button onclick="editLeaderHistoryEntry('${mpEscapeHistoryText(h['History ID'])}','${mpEscapeHistoryText(transactionId)}',${Number(h['Amount Added (TZS)'])||0},'${mpEscapeHistoryText(h['Transaction Date']||'')}',decodeURIComponent('${encodeURIComponent(String(h.Description||''))}'))" style="border:0;border-radius:7px;background:#2874a6;color:white;padding:7px 11px;">Hariri</button><button onclick="deleteLeaderHistoryEntry('${mpEscapeHistoryText(h['History ID'])}','${mpEscapeHistoryText(transactionId)}')" style="border:0;border-radius:7px;background:#c0392b;color:white;padding:7px 11px;">Futa History</button></div>`:String(h.Status||'ACTIVE').toUpperCase()==='DELETED'?'<div style="margin-top:8px;color:#b42318;font-size:12px;font-weight:700;">Imeondolewa kwenye hesabu; audit imehifadhiwa</div>':`<div style="margin-top:8px;color:#667085;font-size:11px;">Kumbukumbu ya ukaguzi tu — haiathiri hesabu moja kwa moja</div>`}
+      </div>`).join('');
+  }).catch(err=>{
+    const body=document.getElementById('transactionHistoryModalBody');
+    if (body) body.textContent='Hitilafu ya mtandao wakati wa kupakia historia.';
+  });
+}
+
+function editLeaderHistoryEntry(historyId,transactionId,oldAmount,oldDate,oldDescription){
+  Swal.fire({title:'Hariri Historia ya Muamala',html:`<div style="text-align:left"><label>Kiasi (TZS)</label><input id="leaderHistAmount" type="number" min="1" step="0.01" class="swal2-input" value="${Number(oldAmount)||0}"><label>Tarehe</label><input id="leaderHistDate" type="date" class="swal2-input" value="${String(oldDate||'').slice(0,10)}"><label>Maelezo</label><textarea id="leaderHistDescription" class="swal2-textarea"></textarea></div>`,showCancelButton:true,confirmButtonText:'Hifadhi Mabadiliko',cancelButtonText:'Ghairi',didOpen:()=>{document.getElementById('leaderHistDescription').value=oldDescription||'';},preConfirm:()=>{var a=Number(document.getElementById('leaderHistAmount').value);if(!isFinite(a)||a<=0){Swal.showValidationMessage('Weka kiasi sahihi');return false;}return {amount:a,date:document.getElementById('leaderHistDate').value,description:document.getElementById('leaderHistDescription').value};}}).then(r=>{if(!r.isConfirmed)return;Notiflix.Loading.standard('Inasasisha historia na hesabu...');fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'manageLeaderPortalHistory',dbId:currentDbId,actorEmail:currentUserEmail,historyId:historyId,historyAction:'edit',amount:r.value.amount,date:r.value.date,description:r.value.description})}).then(x=>x.json()).then(d=>{Notiflix.Loading.remove();if(d.status==='success'){Notiflix.Notify.success('Historia na hesabu vimesasishwa');viewTransactionHistory(transactionId);loadTransactions();if(typeof loadOverview==='function')loadOverview();}else Notiflix.Notify.failure(d.message||'Imeshindikana kuhariri');}).catch(e=>{Notiflix.Loading.remove();Notiflix.Notify.failure('Hitilafu ya mtandao: '+e.message);});});
+}
+function deleteLeaderHistoryEntry(historyId,transactionId){
+  const existing=document.getElementById('leaderHistoryDeleteConfirm');
+  if(existing)existing.remove();
+  const overlay=document.createElement('div');
+  overlay.id='leaderHistoryDeleteConfirm';
+  overlay.style.cssText='position:fixed;inset:0;z-index:30000!important;background:rgba(15,23,42,.68);display:flex;align-items:center;justify-content:center;padding:18px;';
+  overlay.innerHTML=`<div role="dialog" aria-modal="true" style="position:relative;z-index:30001;background:#fff;width:min(420px,100%);border-radius:14px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3);">
+    <div style="font-size:18px;font-weight:800;color:#263238;margin-bottom:10px;">Futa Kipengele cha Historia?</div>
+    <p style="font-size:13px;line-height:1.55;color:#667085;margin:0 0 18px;">Kiasi hiki kitaondolewa kwenye hesabu. Rekodi ya aliyeingiza na aliyefuta itaendelea kuhifadhiwa kwenye kumbukumbu ya ukaguzi.</p>
+    <div style="display:flex;justify-content:flex-end;gap:9px;">
+      <button type="button" id="leaderHistoryDeleteCancel" style="border:1px solid #d0d5dd;background:#fff;color:#344054;border-radius:8px;padding:10px 14px;font-weight:700;">Ghairi</button>
+      <button type="button" id="leaderHistoryDeleteConfirmBtn" style="border:0;background:#c0392b;color:#fff;border-radius:8px;padding:10px 14px;font-weight:700;">Ndiyo, Futa</button>
+    </div></div>`;
+  document.body.appendChild(overlay);
+  const close=()=>overlay.remove();
+  overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+  overlay.querySelector('#leaderHistoryDeleteCancel').addEventListener('click',close);
+  overlay.querySelector('#leaderHistoryDeleteConfirmBtn').addEventListener('click',()=>{
+    const btn=overlay.querySelector('#leaderHistoryDeleteConfirmBtn');btn.disabled=true;btn.textContent='Inafuta...';
+    fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'manageLeaderPortalHistory',dbId:currentDbId,actorEmail:currentUserEmail,historyId:historyId,historyAction:'delete'})})
+      .then(x=>x.json()).then(d=>{
+        close();
+        if(d.status==='success'){Notiflix.Notify.success('Historia imeondolewa kwenye hesabu; kumbukumbu imehifadhiwa');viewTransactionHistory(transactionId);loadTransactions();if(typeof loadOverview==='function')loadOverview();}
+        else Notiflix.Notify.failure(d.message||'Imeshindikana kufuta historia');
+      }).catch(e=>{close();Notiflix.Notify.failure('Hitilafu ya mtandao: '+e.message);});
+  });
+}
+
+function editTransaction(transactionId) {
   if (!transactionId || transactionId === 'undefined') {
     Notiflix.Notify.failure('ID ya muamala si sahihi');
     return;
@@ -12827,7 +13244,8 @@ function showQuickNotification(message, type = 'success') {
           dbId: currentDbId,
           transactionId: transaction['Transaction ID'],
           transactionData: transactionData,
-          accountType: accountType  // PASS ACCOUNT TYPE HERE
+          accountType: accountType,
+          actorEmail: currentUserEmail
         })
       })
       .then(res => res.json())
@@ -12924,7 +13342,8 @@ function showQuickNotification(message, type = 'success') {
               dbId: currentDbId,
               transactionId: transactionId,
               transactionData: transaction,
-              accountType: currentAccountType  // ADD THIS LINE
+              accountType: currentAccountType,
+              actorEmail: currentUserEmail
             })
           })
           .then(res => res.json())
@@ -20420,7 +20839,7 @@ function updateLeadersTable(leaders) {
   if (!leaders || leaders.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" style="text-align: center; padding: 20px; color: #666;">
+        <td colspan="8" style="text-align: center; padding: 20px; color: #666;">
           <i class="fas fa-user-tie"></i> Hakuna viongozi waliowekwa bado
         </td>
       </tr>
@@ -20441,10 +20860,15 @@ function updateLeadersTable(leaders) {
       <td><span class="status-badge ${leader.Status === 'Active' ? 'status-active' : 'status-inactive'}">
         ${leader.Status}
       </span></td>
-      <td>
-        <button class="btn btn-sm btn-danger" onclick="removeLeader('${leader['Leader ID']}')" title="Futa">
-          <i class="fas fa-trash"></i>
-        </button>
+      <td style="min-width:125px;">
+        <label style="display:flex;align-items:center;gap:6px;white-space:nowrap;"><input type="checkbox" id="leaderAddPerm_${leaders.indexOf(leader)}" ${leader['Can Add Transaction'] ? 'checked' : ''} ${leader.Status !== 'Active' ? 'disabled' : ''}> Ruhusu</label>
+      </td>
+      <td style="min-width:125px;">
+        <label style="display:flex;align-items:center;gap:6px;white-space:nowrap;"><input type="checkbox" id="leaderReportPerm_${leaders.indexOf(leader)}" ${leader['Can Generate Reports'] ? 'checked' : ''} ${leader.Status !== 'Active' ? 'disabled' : ''}> Ruhusu</label>
+      </td>
+      <td style="min-width:170px;">
+        <button class="btn btn-sm btn-primary" onclick="saveLeaderPermissions('${encodeURIComponent(String(leader['Leader ID']))}',${leaders.indexOf(leader)},this)" ${leader.Status !== 'Active' ? 'disabled' : ''} title="Hifadhi ruhusa"><i class="fas fa-save"></i></button>
+        <button class="btn btn-sm btn-danger" onclick="removeLeader('${leader['Leader ID']}')" title="Futa"><i class="fas fa-trash"></i></button>
       </td>
     `;
   });
@@ -20507,6 +20931,38 @@ function addOrganizationLeader() {
     addBtn.innerHTML = originalText;
     Notiflix.Notify.failure('Hitilafu ya mtandao: ' + error.message);
   });
+}
+
+// Owner-only permission update. Password is requested for every change and never stored.
+function saveLeaderPermissions(encodedLeaderId, rowIndex, saveBtn) {
+  const leaderId = decodeURIComponent(encodedLeaderId || '');
+  const addBox = document.getElementById('leaderAddPerm_' + rowIndex);
+  const reportBox = document.getElementById('leaderReportPerm_' + rowIndex);
+  if (!leaderId || !addBox || !reportBox) return;
+  const ownerPassword = window.prompt('Thibitisha nenosiri la Mmiliki ili kuhifadhi ruhusa za Kiongozi:');
+  if (!ownerPassword) { Notiflix.Notify.info('Mabadiliko hayajahifadhiwa'); loadOrganizationLeaders(); return; }
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>'; }
+  fetchWithTimeout(SCRIPT_URL, {
+    method:'POST',
+    body:JSON.stringify({
+      action:'updateOrganizationLeaderPermissions',
+      dbId:currentDbId,
+      ownerEmail:currentUserEmail,
+      ownerPassword:ownerPassword,
+      leaderId:leaderId,
+      canAddTransaction:addBox.checked,
+      canGenerateReports:reportBox.checked
+    })
+  }).then(res=>res.json()).then(data=>{
+    if(data.status==='success'){
+      Notiflix.Notify.success(data.message || 'Ruhusa zimehifadhiwa');
+      loadOrganizationLeaders();
+    } else {
+      Notiflix.Notify.failure(data.message || 'Imeshindwa kuhifadhi ruhusa');
+      loadOrganizationLeaders();
+    }
+  }).catch(err=>{Notiflix.Notify.failure('Hitilafu ya mtandao: '+err.message);loadOrganizationLeaders();})
+    .finally(()=>{if(saveBtn){saveBtn.disabled=false;saveBtn.innerHTML='<i class="fas fa-save"></i>'; }});
 }
 
 // Function to remove leader
@@ -21866,7 +22322,8 @@ function deleteTransactionsInBatches(password, totalTransactions) {
                 dbId: currentDbId,
                 transactionId: transaction['Transaction ID'],
                 transactionData: transaction,
-                accountType: currentAccountType
+                accountType: currentAccountType,
+                actorEmail: currentUserEmail
               })
             })
             .then(res => res.json())
@@ -22358,6 +22815,27 @@ document.addEventListener('click', function(event) {
   document.querySelectorAll('.mobile-bottom-item').forEach(function(button) { button.classList.remove('active'); });
   item.classList.add('active');
 });
+</script>
+
+
+<script>
+// Public, login-free election page: /NN/election
+(function(){
+ const match=location.pathname.match(/^\/(\d+)\/election\/?$/i);if(!match)return;const electionNo=match[1];
+ document.addEventListener('DOMContentLoaded',function(){
+  document.body.innerHTML='<div id="publicElection" style="min-height:100vh;background:#f3f6fb;font-family:Arial,sans-serif;color:#172b4d;padding:18px;box-sizing:border-box"><div style="max-width:850px;margin:0 auto"><header style="background:linear-gradient(135deg,#164e75,#2874a6);color:white;padding:22px;border-radius:16px"><h1 style="margin:0;font-size:24px">UCHAGUZI WA VIONGOZI</h1><p style="margin:8px 0 0">Uchaguzi Na. '+electionNo+'</p></header><main id="publicElectionBody" style="margin-top:16px;background:white;padding:18px;border-radius:14px;box-shadow:0 3px 14px #102a4314"><p>Inapakia uchaguzi...</p></main></div></div>';
+  publicElectionLoad();setInterval(function(){if(window.publicElectionData&&window.publicElectionData.state!=='Finalized')publicElectionLoad();},30000);
+ });
+ window.publicElectionData=null;window.publicElectionTab=0;window.publicElectionVoterIdentity='';window.publicElectionOtp='';
+ function post(action,extra){return fetch('https://script.google.com/macros/s/AKfycbxi2FQkuJOcK7o4D5UT-W7nMuSfz_9nfQoq65u8lzcPZh3qM6lAl3F1IEClypp3kJjAHA/exec',{method:'POST',body:JSON.stringify(Object.assign({action:action,electionNo:electionNo},extra||{}))}).then(r=>r.json());}
+ window.publicElectionLoad=function(){post('electionPublicGet').then(d=>{if(d.status!=='success')throw new Error(d.message||'Uchaguzi haupatikani');window.publicElectionData=d;publicElectionRender();}).catch(e=>{const b=document.getElementById('publicElectionBody');if(b)b.innerHTML='<h2>Uchaguzi haupatikani</h2><p>'+esc(e.message)+'</p>';});};
+ function esc(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+ window.publicElectionRender=function(){const d=window.publicElectionData,b=document.getElementById('publicElectionBody');if(!d||!b)return;if(d.state==='Finalizing'){b.innerHTML='<h2>UCHAGUZI UMEFUNGWA</h2><p>Matokeo yanakamilishwa na kuhakikiwa. Tafadhali subiri kidogo; ukurasa utajisasisha wenyewe.</p>';return;}if(d.state!=='Open'&&d.state!=='Finalized'&&d.state!=='Ended'){b.innerHTML='<h2>Uchaguzi bado haujaanza</h2><p>Rudi tena muda wa uchaguzi utakapofika.</p>';return;}if(d.state==='Finalized'||d.state==='Ended'){let html='<h2>MATOKEO YA UCHAGUZI</h2><p>Uchaguzi umefungwa. Haya ndiyo matokeo rasmi.</p>';(d.results||[]).forEach(r=>{html+='<section style="padding:14px;border:1px solid #e5eaf0;border-radius:10px;margin:10px 0"><h3>'+esc(r.Position)+'</h3>'+(r.Result==='Winner'&&r['Candidate Photo']?'<img src="'+esc(r['Candidate Photo'])+'" style="width:82px;height:82px;object-fit:cover;border-radius:50%;display:block;margin:8px 0">':'')+'<b>'+(r.Result==='Winner'?esc(r['Candidate Name']):'HAKUNA MSHINDI — KURA ZILILINGANA')+'</b><p>Kura: '+esc(r.Votes)+'</p><small>'+esc(r.Result)+'</small></section>';});b.innerHTML=html;return;}const positions=Object.keys(d.positions||{});if(!positions.length){b.innerHTML='<p>Hakuna wagombea waliowekwa.</p>';return;}window.publicElectionTab=Math.min(window.publicElectionTab,positions.length-1);let html='<h2>Piga Kura Kwa Uhuru</h2><p>Weka namba ya mwanachama au barua pepe yako. Kura ikishahifadhiwa haiwezi kubadilishwa au kurudiwa kwenye nafasi hiyo.</p><label style="display:block;font-weight:700;margin:12px 0 5px">Namba ya Mwanachama au Email</label><input id="publicVoterId" autocomplete="off" placeholder="Namba ya mwanachama / barua pepe" value="'+esc(window.publicElectionVoterIdentity)+'" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px"><button onclick="publicElectionRequestOtp()" style="width:100%;padding:11px;margin-top:8px;background:#e8f1fb;color:#175cd3;border:1px solid #b8d2ee;border-radius:8px;font-weight:700">TUMA OTP KWENYE EMAIL YANGU</button><label style="display:block;font-weight:700;margin:12px 0 5px">OTP ya uthibitisho</label><input id="publicVoterOtp" autocomplete="one-time-code" placeholder="Weka OTP uliyotumiwa kwa email" value="'+esc(window.publicElectionOtp)+'" style="width:100%;box-sizing:border-box;padding:13px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px;letter-spacing:2px"><div style="display:flex;gap:7px;overflow:auto;margin:16px 0">';positions.forEach((p,i)=>html+='<button onclick="publicElectionSelectTab('+i+')" style="flex:1;min-width:max-content;padding:11px;border:0;border-radius:8px;background:'+(i===window.publicElectionTab?'#175cd3':'#e9eef5')+';color:'+(i===window.publicElectionTab?'white':'#344054')+';font-weight:700">'+esc(p)+'</button>');html+='</div><div id="publicElectionCandidates">';(d.positions[positions[window.publicElectionTab]]||[]).forEach(c=>{html+='<label style="display:flex;align-items:center;gap:14px;border:1px solid #dce3ea;border-radius:12px;padding:12px;margin:10px 0;cursor:pointer"><img src="'+esc(c.photo)+'" alt="Picha ya '+esc(c.name)+'" style="width:76px;height:76px;object-fit:cover;border-radius:50%;background:#eef2f6"><span style="flex:1;font-weight:700">'+esc(c.name)+'</span><input type="radio" name="electionCandidate" value="'+esc(c.id)+'" onchange="publicElectionCast(this.value)" style="width:23px;height:23px"></label>';});html+='</div><div id="publicElectionVoteStatus" aria-live="polite" style="padding:10px;color:#475467;font-size:13px">Chagua mgombea mmoja. Kura itahifadhiwa moja kwa moja.</div><button onclick="publicElectionCastButton()" style="width:100%;padding:14px;background:#175cd3;color:white;border:0;border-radius:9px;font-weight:700;font-size:16px">PIGA KURA</button>';b.innerHTML=html;};
+ window.publicElectionSelectTab=function(i){const field=document.getElementById('publicVoterId');window.publicElectionVoterIdentity=field?field.value:'';const otpField=document.getElementById('publicVoterOtp');window.publicElectionOtp=otpField?otpField.value:'';window.publicElectionTab=i;publicElectionRender();const next=document.getElementById('publicVoterId');if(next)next.value=window.publicElectionVoterIdentity||'';const nextOtp=document.getElementById('publicVoterOtp');if(nextOtp)nextOtp.value=window.publicElectionOtp||'';};
+ window.publicElectionRequestOtp=function(){const identifier=document.getElementById('publicVoterId').value.trim(),status=document.getElementById('publicElectionVoteStatus');if(!identifier){status.textContent='Weka kwanza namba ya mwanachama au email.';return;}window.publicElectionVoterIdentity=identifier;status.textContent='Inatuma OTP kwenye email iliyosajiliwa...';post('electionRequestVoterOtp',{identifier:identifier}).then(r=>{if(r.status!=='success')throw new Error(r.message);status.textContent=r.message;status.style.color='#175cd3';}).catch(e=>{status.textContent=e.message;status.style.color='#b42318';});};
+ window.publicElectionCast=function(candidate){const d=window.publicElectionData,position=Object.keys(d.positions)[window.publicElectionTab],identifier=document.getElementById('publicVoterId').value.trim(),otp=document.getElementById('publicVoterOtp').value.trim(),status=document.getElementById('publicElectionVoteStatus');window.publicElectionVoterIdentity=identifier;window.publicElectionOtp=otp;if(!identifier){status.textContent='Weka kwanza namba ya mwanachama au email.';return;}if(!otp){status.textContent='Omba OTP kwenye email yako na uiweke kabla ya kupiga kura.';return;}const pendingKey='electionVotePending_'+electionNo+'_'+position+'_'+identifier.toLowerCase()+'_'+candidate;let requestId='';try{requestId=localStorage.getItem(pendingKey)||'';if(!requestId){requestId='EV'+Date.now()+Math.random().toString(36).slice(2);localStorage.setItem(pendingKey,requestId);}}catch(ignore){requestId='EV'+Date.now()+Math.random().toString(36).slice(2);}status.textContent='Inahifadhi kura...';post('electionCastVote',{identifier:identifier,otp:otp,position:position,candidateMemberId:candidate,requestId:requestId}).then(r=>{status.textContent=r.message||'Imekamilika';if(r.status!=='success')throw new Error(r.message);try{localStorage.removeItem(pendingKey);}catch(ignore){}document.querySelectorAll('#publicElectionCandidates input').forEach(x=>x.disabled=true);const submit=document.querySelector('#publicElectionBody button[onclick="publicElectionCastButton()"]');if(submit){submit.disabled=true;submit.textContent='KURA IMEHIFADHIWA';}status.style.color='#137547';}).catch(e=>{status.textContent=e.message;status.style.color='#b42318';});};
+ window.publicElectionCastButton=function(){const selected=document.querySelector('#publicElectionCandidates input:checked');if(selected)publicElectionCast(selected.value);else document.getElementById('publicElectionVoteStatus').textContent='Chagua mgombea kwanza.';};
+})();
 </script>
 
 </body>
