@@ -4892,7 +4892,7 @@ html.siwiti-mobile-layout #overviewDashboard[data-account-type="savings_group"] 
 
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby1kBkNMgsAvEfOoozOBBeTygFe79NXVy5R_sTavZos57gq2kAjh2Go1po_OMMYNs8Tcw/exec";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxrPUBxZUqUmGJ5lrvHPqbg33zzkss0M0DoYtNV6N4v6rHABsROXeCK4l8F5VB37PTNUw/exec";
     
     // Item 2: "fetch" yenye "timeout" - inatumika badala ya "fetch" ya kawaida kila
     // mahali panapowasiliana na "server". Kwenye mtandao hafifu (2G n.k), "fetch" ya
@@ -22879,7 +22879,7 @@ document.addEventListener('click', function(event) {
   window.addEventListener('pagehide',function(){if(window.publicElectionPoll){clearTimeout(window.publicElectionPoll);window.publicElectionPoll=null;}});
  });
   window.publicElectionData=null;window.publicElectionTab=0;window.publicElectionVoterIdentity='';window.publicElectionLoading=false;window.publicElectionTimer=null;window.publicElectionRenderedState=null;window.publicElectionClockOffset=0;window.publicElectionClockTimer=null;window.publicElectionExpiryRequested=false;
- function post(action,extra){return fetch('https://script.google.com/macros/s/AKfycby1kBkNMgsAvEfOoozOBBeTygFe79NXVy5R_sTavZos57gq2kAjh2Go1po_OMMYNs8Tcw/exec',{method:'POST',body:JSON.stringify(Object.assign({action:action,electionNo:electionNo,electionToken:electionToken,electionYear:electionYear},extra||{}))}).then(r=>r.json());}
+ function post(action,extra){return fetch('https://script.google.com/macros/s/AKfycbxrPUBxZUqUmGJ5lrvHPqbg33zzkss0M0DoYtNV6N4v6rHABsROXeCK4l8F5VB37PTNUw/exec',{method:'POST',body:JSON.stringify(Object.assign({action:action,electionNo:electionNo,electionToken:electionToken,electionYear:electionYear},extra||{}))}).then(r=>r.json());}
  window.publicElectionLoad=function(){if(window.publicElectionLoading)return;window.publicElectionLoading=true;post('electionPublicGet').then(d=>{if(d.status!=='success')throw new Error(d.message||'Uchaguzi haupatikani');window.publicElectionData=d;if(d.serverNow){var serverMs=Date.parse(d.serverNow);if(isFinite(serverMs))window.publicElectionClockOffset=serverMs-Date.now();}const title=document.getElementById('publicAccountName');if(title)title.textContent=d.accountName||'Akaunti ya Shirika';const heading=document.getElementById('publicElectionHeading');if(heading)heading.textContent='UCHAGUZI WA VIONGOZI · Na. '+electionNo+' MWAKA '+(d.electionYear||electionYear||'');if(window.publicElectionRenderedState!==d.state){window.publicElectionRenderedState=d.state;window.publicElectionExpiryRequested=false;publicElectionRender();}publicElectionTick();if(d.state==='Finalized'&&window.publicElectionPoll){clearTimeout(window.publicElectionPoll);window.publicElectionPoll=null;}if(d.state==='Finalized'&&window.publicElectionClockTimer){clearInterval(window.publicElectionClockTimer);window.publicElectionClockTimer=null;}}).catch(e=>{const b=document.getElementById('publicElectionBody');if(b&&!window.publicElectionData)b.innerHTML='<h2>Uchaguzi haupatikani</h2><p>'+esc(e.message)+'</p>';}).finally(()=>{window.publicElectionLoading=false;});};
  function esc(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
  function countdownParts(ms){var sec=Math.max(0,Math.floor(ms/1000)),days=Math.floor(sec/86400);sec-=days*86400;var hours=Math.floor(sec/3600);sec-=hours*3600;var minutes=Math.floor(sec/60);sec-=minutes*60;return {days:days,hours:hours,minutes:minutes,seconds:sec};}
