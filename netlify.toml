@@ -1,3 +1,7 @@
 [[edge_functions]]
 function = "election-share-preview"
 path = "/:token/:number/:year/election"
+
+[[edge_functions]]
+function = "election-preview-image"
+path = "/election-preview/:token/:number/:year.svg"
