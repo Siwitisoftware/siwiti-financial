@@ -1,6 +1,6 @@
 # Financial System v40.5 — Kifurushi kamili cha GitHub root
 
-Kifurushi hiki kimeandaliwa kwa repository `Siwitisoftware/siwiti-financial`. Kina `index.html` ya sasa ya kifurushi cha v40.3 pamoja na maboresho ya Election WhatsApp Preview, logo ya uchaguzi na Edge Function.
+Kifurushi hiki kimeandaliwa kwa repository `Siwitisoftware/siwiti-financial`. Kina `index.html` na `Code.gs` za mfumo, pamoja na marekebisho ya Election WhatsApp Preview. Edge Function sasa inatumia Apps Script deployment ileile inayotumiwa na ukurasa wa umma wa uchaguzi; hapo awali URL hizo mbili hazikulingana, hivyo jina la kikundi halikupatikana kwenye WhatsApp.
 
 ## Muundo wa kuweka kwenye repository root
 ```
@@ -24,7 +24,7 @@ siwiti-financial/
 6. Commit changes na subiri Netlify deployment ikamilike.
 
 ## Apps Script
-Edge Function inatumia URL iliyothibitishwa kuwa ndiyo ya sasa kwenye maelekezo ya mradi: `https://script.google.com/macros/s/AKfycbxrPUBxZUqUmGJ5lrvHPqbg33zzkss0M0DoYtNV6N4v6rHABsROXeCK4l8F5VB37PTNUw/exec`. Inahitaji backend kuwa na action `electionShareMetaGet`. Hakuna mabadiliko ya Code.gs yanayohitajika ikiwa deployment hiyo tayari ina action hiyo.
+Edge Function sasa inatumia URL ileile iliyopo kwenye `index.html` kwa `electionPublicGet`, ili metadata na ukurasa wa kupiga kura zisome backend moja: `https://script.google.com/macros/s/AKfycbwUjRav_AYc86oKjOhW1RNCfJ-6JKSKqxAIaEDrkX0_WZSJ-O1IJJdMBdDH6W0naNvMUg/exec`. Inahitaji backend kuwa na action `electionShareMetaGet`. Hakikisha Apps Script deployment hiyo ina `electionShareMetaGet` (imejumuishwa kwenye `Code.gs` ya ZIP). Ikiwa `Code.gs` hii ni mpya kuliko deployment iliyopo, deploy Apps Script kama Web App na ruhusu access inayotumika na mfumo kabla ya kujaribu WhatsApp.
 
 ## Kichwa cha link
 `UCHAGUZI WA VIONGOZI - [JINA LA KIKUNDI], [MWAKA]`

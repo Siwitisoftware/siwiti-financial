@@ -1,4 +1,4 @@
-# Financial System v40.2 — GitHub Repository Root (Audited)
+# Financial System — GitHub Repository Root (WhatsApp Election Preview Fix)
 
 Hiki ni kifurushi cha mafaili ya frontend na Netlify Edge Function ya kuweka moja kwa moja kwenye **repository root** ya GitHub. Hakihitaji Netlify CLI.
 
@@ -28,14 +28,14 @@ path = "/:token/:number/:year/election"
 
 Edge Function hutumia Apps Script URL hii:
 
-`https://script.google.com/macros/s/AKfycbxrPUBxZUqUmGJ5lrvHPqbg33zzkss0M0DoYtNV6N4v6rHABsROXeCK4l8F5VB37PTNUw/exec`
+`https://script.google.com/macros/s/AKfycbwUjRav_AYc86oKjOhW1RNCfJ-6JKSKqxAIaEDrkX0_WZSJ-O1IJJdMBdDH6W0naNvMUg/exec`
 
-Hutuma action ya kusoma tu `electionShareMetaGet` pamoja na token, namba na mwaka wa uchaguzi. Backend ya Apps Script kwenye deployment hiyo lazima iwe na action hii na itoe `accountName`.
+Hutuma action ya kusoma tu `electionShareMetaGet` pamoja na token, namba na mwaka wa uchaguzi. Muhimu: URL hii sasa inalingana na URL ya `electionPublicGet` iliyopo kwenye `index.html`; tofauti ya URL ndiyo iliyokuwa inazuia jina la kikundi kuonekana. Backend lazima iwe na action hii na itoe `accountName`.
 
 ## Ukaguzi uliofanyika
 
 - ZIP integrity.
-- URL ya Apps Script ndani ya HTML na Edge Function.
+- URL ya Apps Script ndani ya HTML na Edge Function inalingana kikamilifu.
 - Route pattern inalingana na election link inayozalishwa na backend: `/{16-char-public-token}/{election-number}/{year}/election`.
 - Edge Function declaration inalingana na jina la faili.
 - HTML inline JavaScript syntax.
