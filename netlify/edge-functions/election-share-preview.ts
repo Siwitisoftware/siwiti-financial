@@ -1,5 +1,4 @@
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw5fnPT0BmXbW_7b4S3eHea1xoslMJ9BcsKlLOaj4t28NhnF-BKPDMgkwcKrBl61IrGPA/exec";
-const FALLBACK_IMAGE = "https://financial.siwitisoftware.com/election-share-preview.jpg?v=409";
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
@@ -49,7 +48,7 @@ export default async (request: Request, context: any) => {
     ? `Kiungo rasmi cha kupiga kura na kuona matokeo ya uchaguzi wa viongozi wa ${accountName} kwa mwaka ${electionYear}.`
     : `Kiungo rasmi cha kupiga kura na kuona matokeo ya uchaguzi wa viongozi kwa mwaka ${electionYear}.`;
   const canonicalUrl = url.origin + url.pathname + url.search;
-  const dynamicImage = `${url.origin}/election-preview/${token}/${electionNo}/${electionYear}.svg?v=409`;
+  const dynamicImage = `${url.origin}/election-preview/${token}/${electionNo}/${electionYear}.png?v=430`;
   try {
     let html = await original.clone().text();
     if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
@@ -69,14 +68,8 @@ export default async (request: Request, context: any) => {
       `<meta property="og:url" content="${escapeHtml(canonicalUrl)}">`,
       `<meta property="og:image" content="${escapeHtml(dynamicImage)}">`,
       `<meta property="og:image:secure_url" content="${escapeHtml(dynamicImage)}">`,
-      `<meta property="og:image:type" content="image/svg+xml">`,
-      `<meta property="og:image:width" content="1200">`,
-      `<meta property="og:image:height" content="630">`,
+      `<meta property="og:image:type" content="image/png">`,
       `<meta property="og:image:alt" content="Nembo ya Uchaguzi wa Viongozi wa ${escapeHtml(accountName || "kikundi")}, ${escapeHtml(electionYear)}">`,
-      `<meta property="og:image" content="${FALLBACK_IMAGE}">`,
-      `<meta property="og:image:type" content="image/jpeg">`,
-      `<meta property="og:image:width" content="1200">`,
-      `<meta property="og:image:height" content="630">`,
       `<meta name="twitter:card" content="summary_large_image">`,
       `<meta name="twitter:title" content="${escapeHtml(title)}">`,
       `<meta name="twitter:description" content="${escapeHtml(description)}">`,
