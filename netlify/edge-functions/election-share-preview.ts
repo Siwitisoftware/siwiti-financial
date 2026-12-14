@@ -1,5 +1,5 @@
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwUjRav_AYc86oKjOhW1RNCfJ-6JKSKqxAIaEDrkX0_WZSJ-O1IJJdMBdDH6W0naNvMUg/exec";
-const ELECTION_IMAGE = "https://financial.siwitisoftware.com/election-share-preview.jpg?v=403";
+const SCRIPT_URL = "https://siwiti-financial-api.daxsystems-tz.workers.dev/api";
+const ELECTION_IMAGE = "https://financial.siwitisoftware.com/election-share-preview.jpg?v=404";
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -31,7 +31,7 @@ export default async (request: Request, context: any) => {
   if (!isPreviewBot(userAgent)) return original;
 
   const url = new URL(request.url);
-  const match = url.pathname.match(/^\/([a-f0-9]{16})\/(\d{1,8})\/(20\d{2})\/election\/?$/i);
+  const match = url.pathname.match(/^\/([a-f0-9]{16})\/(\d{1,13})\/(20\d{2})\/election\/?$/i);
   if (!match) return original;
 
   const token = match[1].toLowerCase();
