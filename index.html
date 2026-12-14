@@ -14012,52 +14012,97 @@ function loadSavingsGroupReports() {
       downloadBtn.addEventListener('click', async function() {
         const original = downloadBtn.innerHTML;
         downloadBtn.disabled = true;
-        downloadBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inapakua...</span>';
+        downloadBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inatengeneza PDF...</span>';
+        status.textContent = 'PDF inatengenezwa. Tafadhali subiri...';
         try {
-          const blob = await buildPdfBlob();
-          savePdfBlob(blob);
-          status.textContent = 'PDF imehifadhiwa kwenye kifaa.';
+          const html2pdf = await ensureSiwitiHtml2Pdf();
+          const reportDocument = frame.contentDocument;
+          if (!reportDocument || !reportDocument.body) throw new Error('Ripoti haijapakia kikamilifu. Subiri kidogo kisha jaribu tena.');
+          const options = {
+            margin: [8, 8, 12, 8],
+            filename: cleanName + '.pdf',
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: {
+              scale: 2,
+              useCORS: true,
+              allowTaint: false,
+              backgroundColor: '#ffffff',
+              scrollX: 0,
+              scrollY: 0,
+              windowWidth: Math.max(reportDocument.documentElement.scrollWidth, reportDocument.body.scrollWidth, 794)
+            },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css', 'legacy'] }
+          };
+          await html2pdf().set(options).from(reportDocument.body).save();
+          status.textContent = 'PDF imehifadhiwa kwenye kifaa chako.';
           showQuickNotification('PDF imehifadhiwa kwenye kifaa chako.');
           downloadBtn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i><span>PDF Imehifadhiwa</span>';
-        } catch (error) {
-          console.error('Siwiti PDF download error:', error);
-          status.textContent = error.message || 'Imeshindikana kutengeneza PDF.';
-          fallbackBtn.hidden = false; fallbackBtn.style.display = 'inline-flex';
-        } finally {
           setTimeout(function() {
             if (downloadBtn.isConnected) {
               downloadBtn.disabled = false;
               downloadBtn.innerHTML = original;
             }
-          }, 1800);
+          }, 2200);
+        } catch (error) {
+          console.error('Siwiti PDF download error:', error);
+          status.textContent = error.message || 'Imeshindikana kutengeneza PDF.';
+          fallbackBtn.hidden = false;
+          fallbackBtn.style.display = 'inline-flex';
+          downloadBtn.disabled = false;
+          downloadBtn.innerHTML = original;
         }
       });
 
       shareBtn.addEventListener('click', async function() {
-        if (!preparedPdfBlob) {
-          status.textContent = 'PDF bado inaandaliwa. Subiri kwa muda mfupi.';
-          return;
-        }
-        const file = new File([preparedPdfBlob], cleanName + '.pdf', { type: 'application/pdf' });
-        if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) {
-          savePdfBlob(preparedPdfBlob);
-          showQuickNotification('Kivinjari hiki hakiwezi kushiriki PDF moja kwa moja. PDF imepakuliwa; iambatishe kwenye WhatsApp.', 'error');
-          return;
-        }
-        shareBtn.disabled = true;
         const original = shareBtn.innerHTML;
-        shareBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inafungua WhatsApp...</span>';
+        shareBtn.disabled = true;
+        shareBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inaandaa PDF...</span>';
         try {
-          await navigator.share({
-            files: [file],
-            title: cleanName,
-            text: 'Ripoti: ' + cleanName
-          });
+          const html2pdf = await ensureSiwitiHtml2Pdf();
+          const reportDocument = frame.contentDocument;
+          if (!reportDocument || !reportDocument.body) throw new Error('Ripoti haijapakia kikamilifu. Subiri kidogo kisha jaribu tena.');
+          const options = {
+            margin: [8, 8, 12, 8],
+            filename: cleanName + '.pdf',
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: {
+              scale: 2,
+              useCORS: true,
+              allowTaint: false,
+              backgroundColor: '#ffffff',
+              scrollX: 0,
+              scrollY: 0,
+              windowWidth: Math.max(reportDocument.documentElement.scrollWidth, reportDocument.body.scrollWidth, 794)
+            },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css', 'legacy'] }
+          };
+          const blob = await html2pdf().set(options).from(reportDocument.body).outputPdf('blob');
+          if (!(blob instanceof Blob) || blob.size < 100 || blob.type !== 'application/pdf') {
+            throw new Error('PDF haikutengenezwa kikamilifu. Tafadhali jaribu tena.');
+          }
+          const file = new File([blob], cleanName + '.pdf', { type: 'application/pdf' });
+          if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) {
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = cleanName + '.pdf';
+            anchor.style.display = 'none';
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(function() { URL.revokeObjectURL(url); }, 30000);
+            showQuickNotification('Kivinjari hiki hakiwezi kushiriki PDF moja kwa moja. PDF imepakuliwa; iambatishe kwenye WhatsApp.', 'error');
+            return;
+          }
+          await navigator.share({ files: [file], title: cleanName, text: 'Ripoti: ' + cleanName });
           status.textContent = 'Faili la PDF limekabidhiwa kwenye menyu ya kushiriki.';
           showQuickNotification('Chagua WhatsApp kwenye menyu ya kushiriki ili kutuma PDF.');
         } catch (error) {
           if (error && error.name !== 'AbortError') {
-            status.textContent = 'Imeshindikana kushiriki faili. Jaribu tena.';
+            console.error('Siwiti PDF share error:', error);
+            status.textContent = error.message || 'Imeshindikana kushiriki faili.';
             Notiflix.Notify.failure('Imeshindikana kushiriki PDF. Tafadhali jaribu tena.');
           }
         } finally {
@@ -14067,23 +14112,7 @@ function loadSavingsGroupReports() {
       });
 
       frame.addEventListener('load', function() {
-        downloadBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inaandaa PDF...</span>';
-        shareBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inaandaa...</span>';
-        buildPdfBlob().then(function() {
-          downloadBtn.disabled = false;
-          shareBtn.disabled = false;
-          downloadBtn.innerHTML = '<i class="fas fa-download" aria-hidden="true"></i><span>Download PDF</span>';
-          shareBtn.innerHTML = '<i class="fab fa-whatsapp" aria-hidden="true"></i><span>Shiriki WhatsApp</span>';
-          status.textContent = 'PDF iko tayari.';
-        }).catch(function(error) {
-          console.error('Siwiti report preparation error:', error);
-          status.textContent = error.message || 'Imeshindikana kuandaa PDF.';
-          fallbackBtn.hidden = false; fallbackBtn.style.display = 'inline-flex';
-          downloadBtn.innerHTML = '<i class="fas fa-download" aria-hidden="true"></i><span>Download PDF</span>';
-          shareBtn.innerHTML = '<i class="fab fa-whatsapp" aria-hidden="true"></i><span>Shiriki WhatsApp</span>';
-          downloadBtn.disabled = true;
-          shareBtn.disabled = true;
-        });
+        status.textContent = 'PDF iko tayari.';
       }, { once: true });
       frame.srcdoc = reportHtml;
     }
