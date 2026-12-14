@@ -6522,16 +6522,10 @@ function mpGetKnownAccounts() {
   }
 }
 
-function mpCacheKnownAccount(dbId, memberId, memberName, orgName, sessionToken) {
+function mpCacheKnownAccount(dbId, memberId, memberName, orgName) {
   let accounts = mpGetKnownAccounts();
   const idx = accounts.findIndex(a => a.dbId === dbId);
-  const previous = idx !== -1 ? accounts[idx] : {};
-  const token = String(sessionToken || previous.sessionToken || '').trim();
-  const entry = {
-    dbId, memberId, memberName,
-    orgName: orgName || previous.orgName || '',
-    sessionToken: token
-  };
+  const entry = { dbId, memberId, memberName, orgName: orgName || (idx !== -1 ? accounts[idx].orgName : '') };
   if (idx !== -1) accounts[idx] = entry; else accounts.push(entry);
   try { localStorage.setItem('memberKnownAccounts', JSON.stringify(accounts)); } catch (e) {}
 }
@@ -6647,22 +6641,22 @@ function mpSwitchToAccount(dbId) {
   const accounts = mpGetKnownAccounts();
   const acc = accounts.find(a => a.dbId === dbId);
   if (!acc) return;
+  
   const dropdown = document.getElementById('mpAccountSwitcherDropdown');
   if (dropdown) dropdown.classList.add('hidden');
-  if (dbId === mpDbId) return;
-  if (!acc.sessionToken) {
-    mpLoginToKnownOrgUI(acc.dbId, acc.orgName || 'Kikundi');
-    return;
-  }
+  
+  if (dbId === mpDbId) return; // tayari kwenye Kikundi hiki
+  
   localStorage.setItem('memberDbId', acc.dbId);
   localStorage.setItem('memberId', acc.memberId);
   localStorage.setItem('memberName', acc.memberName);
-  localStorage.setItem('memberSessionToken', acc.sessionToken);
   mpDbId = acc.dbId;
   mpMemberId = acc.memberId;
+  
   mpCurrentDetailType = null;
   const detailEl = document.getElementById('mpDetailOverlay');
   if (detailEl) detailEl.remove();
+  
   loadMemberPortalData();
   showQuickNotification('Umebadilisha kwenda ' + (acc.orgName || 'Kikundi kingine'));
 }
@@ -6672,26 +6666,26 @@ function mpSwitchToAccount(dbId) {
 // Kikundi hiki" (early-return) linaloweza kusababisha "kimya kimya" kutoendelea
 // endapo kulikuwa na mkanganyiko wowote wa "cache" - HUU unahakikisha data za
 // Akaunti husika PEKEE ndizo zinazoonekana
-function mpForceSwitchToAccount(dbId, memberId, memberName, sessionToken) {
+function mpForceSwitchToAccount(dbId, memberId, memberName) {
   const dropdown = document.getElementById('mpAccountSwitcherDropdown');
   if (dropdown) dropdown.classList.add('hidden');
-  const cached = mpGetKnownAccounts().find(a => a.dbId === dbId);
-  const activeToken = String(sessionToken || cached?.sessionToken || '').trim();
+  
   localStorage.setItem('memberDbId', dbId);
   localStorage.setItem('memberId', memberId);
   localStorage.setItem('memberName', memberName);
-  if (activeToken) localStorage.setItem('memberSessionToken', activeToken);
-  mpCacheKnownAccount(dbId, memberId, memberName, cached?.orgName || '', activeToken);
   mpDbId = dbId;
   mpMemberId = memberId;
   mpLastData = null;
+  
   mpCurrentDetailType = null;
   const detailEl = document.getElementById('mpDetailOverlay');
   if (detailEl) detailEl.remove();
+  
   const contentEl = document.getElementById('mpOverlayContent');
   if (contentEl) {
     contentEl.innerHTML = '<div style="text-align:center; padding:50px 20px;"><i class="fas fa-spinner fa-spin" style="font-size:32px; color:#3498db;"></i><p style="margin-top:12px; color:#666;">Inapakia taarifa zako...</p></div>';
   }
+  
   loadMemberPortalData();
   showQuickNotification('Umeingia kikamilifu');
 }
@@ -6735,10 +6729,10 @@ function mpQuickAddAccountUI(dbId, orgName) {
     .then(data => {
       Notiflix.Loading.remove();
       if (data.status === 'success') {
-        mpCacheKnownAccount(data.dbId, data.memberId, data.memberName, data.organizationName || orgName, data.sessionToken);
+        mpCacheKnownAccount(data.dbId, data.memberId, data.memberName, data.organizationName || orgName);
         if (data.sessionToken) localStorage.setItem('memberSessionToken', data.sessionToken);
         if (data.memberEmail) localStorage.setItem('memberEmail', data.memberEmail);
-        mpForceSwitchToAccount(data.dbId, data.memberId, data.memberName, data.sessionToken);
+        mpForceSwitchToAccount(data.dbId, data.memberId, data.memberName);
       } else {
         Notiflix.Notify.failure(data.message || 'Imeshindwa kuongeza akaunti');
       }
@@ -6782,9 +6776,8 @@ function mpLoginToKnownOrgUI(dbId, orgName) {
     .then(data => {
       Notiflix.Loading.remove();
       if (data.status === 'success') {
-        mpCacheKnownAccount(data.dbId, data.memberId, data.memberName, orgName, data.sessionToken);
-        if (data.sessionToken) localStorage.setItem('memberSessionToken', data.sessionToken);
-        mpForceSwitchToAccount(data.dbId, data.memberId, data.memberName, data.sessionToken);
+        mpCacheKnownAccount(data.dbId, data.memberId, data.memberName, orgName);
+        mpForceSwitchToAccount(data.dbId, data.memberId, data.memberName);
       } else {
         Notiflix.Notify.failure(data.message || 'Nenosiri si sahihi');
       }
@@ -7360,7 +7353,7 @@ function mpBuildLeaderContributionFormHtml() {
         <label for="mpLeaderTxnDescription" style="display:block; font-weight:600; margin-bottom:6px;">Maelezo (Si lazima kwa mapato; lazima kwa matumizi)</label>
         <textarea id="mpLeaderTxnDescription" rows="3" placeholder="Maelezo ya muamala..." style="width:100%; box-sizing:border-box; padding:11px; border:1px solid #dce3ea; border-radius:8px;"></textarea>
       </div>
-      <button id="mpLeaderTxnSubmit" onclick="mpSubmitLeaderContribution()" style="width:100%; background:#159957; color:#fff; border:0; border-radius:9px; padding:13px; font-weight:700; cursor:pointer;"><i class="fas fa-paper-plane"></i> Tuma kwa Idhini</button>
+      <button id="mpLeaderTxnSubmit" onclick="mpSubmitLeaderContribution()" style="width:100%; background:#159957; color:#fff; border:0; border-radius:9px; padding:13px; font-weight:700; cursor:pointer;"><i class="fas fa-save"></i> Hifadhi Muamala</button>
     </div>`;
 }
 
@@ -7403,7 +7396,7 @@ function mpSubmitLeaderContribution() {
     const pending = JSON.parse(localStorage.getItem(leaderRequestStorageKey) || 'null');
     if (pending && pending.requestId) {
       if (pending.fingerprint !== leaderPayloadFingerprint) {
-        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i> Tuma kwa Idhini'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save"></i> Hifadhi Muamala'; }
         Notiflix.Notify.failure('Kuna ombi la awali ambalo bado halijathibitishwa. Rudia kutuma taarifa zilezile kwanza ili kuzuia kuhesabu mara mbili.');
         return;
       }
@@ -7419,26 +7412,24 @@ function mpSubmitLeaderContribution() {
   fetchWithTimeout(SCRIPT_URL, {
     method: 'POST',
     body: JSON.stringify({
-      action: 'addPendingTransaction', dbId: mpDbId, memberId: mpMemberId,
-      addedBy: mpMemberId, sessionToken: localStorage.getItem('memberSessionToken') || '',
+      action: 'registerLeaderPortalContribution', dbId: mpDbId, leaderId: mpMemberId,
       requestId: leaderRequestId,
+      targetMemberId: memberId,
       transactionData: {
-        pendingId: 'PND_' + leaderRequestId,
-        memberId: memberId, transactionType: type, amount: amount.value,
-        date: date.value, category: type === 'Income' ? 'Membership Fee' : 'Other',
-        description: description, currency: 'TZS',
-        notes: 'Imetumwa na kiongozi kupitia Member Portal'
+        transactionType: type, amount: amount.value, date: date.value,
+        category: type === 'Income' ? 'Membership Fee' : '',
+        description: description, currency: 'TZS'
       }
     })
   }).then(res => res.json()).then(data => {
     if (data.status !== 'success') throw new Error(data.message || 'Imeshindwa kuhifadhi muamala');
-    Notiflix.Notify.success(data.message || 'Muamala umetumwa kwa idhini ya Mwenyekiti.');
+    Notiflix.Notify.success(data.message || 'Muamala umehifadhiwa kikamilifu');
     try { localStorage.removeItem(leaderRequestStorageKey); } catch(ignore) {}
     loadMemberPortalData();
     mpCloseDetailView();
   }).catch(err => {
     Notiflix.Notify.failure(err.message || 'Hitilafu ya kuhifadhi');
-    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i> Tuma kwa Idhini'; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save"></i> Hifadhi Muamala'; }
   });
 }
 
@@ -7578,7 +7569,7 @@ function mpGenerateLeaderReport(kind) {
     if(data.status!=='success') throw new Error(data.message||'Imeshindwa kutengeneza ripoti');
     if(data.reportHtml){
       showLegacyReportPreviewModal(null,data.reportHtml,data.fileName);
-      Notiflix.Notify.success('Ripoti imeandaliwa.');
+      Notiflix.Notify.success('Ripoti iko tayari. Tumia Download PDF kwenye dirisha la ripoti.');
     }else if(data.pdfBase64){
       
       forceDownloadPDF(data.pdfBase64,data.fileName,data.mimeType,data.downloadUrl);
@@ -8701,7 +8692,7 @@ function loginAsMember() {
       localStorage.setItem('memberName', data.memberName);
       localStorage.setItem('memberEmail', data.memberEmail || '');
       localStorage.setItem('memberLoggedIn', 'true');
-      mpCacheKnownAccount(data.dbId, data.memberId, data.memberName, '', data.sessionToken);
+      mpCacheKnownAccount(data.dbId, data.memberId, data.memberName);
       
       Notiflix.Notify.success(data.message);
       showMemberPortal();
@@ -13889,14 +13880,12 @@ function loadSavingsGroupReports() {
           #siwitiReportPreviewStatus:before{content:"";width:8px;height:8px;border-radius:50%;background:#22a06b;display:inline-block}
           #siwitiReportPreviewBody{flex:1;min-height:0;padding:12px;background:#e8edf3}
           #siwitiReportPreviewFrame{display:block;width:100%;height:100%;border:1px solid #d7e0e9;border-radius:10px;background:#fff}
-          #siwitiReportPreviewFooter{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:13px 16px;background:#fff;border-top:1px solid #e1e8f0;flex-shrink:0}
-          #siwitiReportPreviewActions{display:flex;align-items:center;justify-content:flex-end;gap:10px;width:100%}
-          #siwitiReportShareBtn,#siwitiReportDownloadBtn{border:0;border-radius:12px;padding:13px 18px;color:#fff;font-size:13px;font-weight:750;letter-spacing:.15px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:158px;box-shadow:0 5px 14px rgba(8,35,55,.14)}
-          #siwitiReportShareBtn{background:linear-gradient(135deg,#25a85a,#12833f)}#siwitiReportDownloadBtn{background:linear-gradient(135deg,#13845c,#08734f)}#siwitiReportShareBtn:disabled,#siwitiReportDownloadBtn:disabled{opacity:.55;cursor:wait}
+          #siwitiReportPreviewFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;background:#fff;border-top:1px solid #e1e8f0;flex-shrink:0}
+          #siwitiReportPreviewHint{font-size:11px;color:#718096;line-height:1.45}
+          #siwitiReportDownloadBtn{border:0;border-radius:12px;padding:13px 20px;background:linear-gradient(135deg,#13845c,#08734f);color:#fff;font-size:13px;font-weight:750;letter-spacing:.15px;box-shadow:0 5px 14px rgba(8,115,79,.22);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:168px}
+          #siwitiReportDownloadBtn:disabled{opacity:.65;cursor:wait}
           #siwitiReportFallbackBtn{border:1px solid #d5dee8;border-radius:10px;padding:10px 13px;background:#fff;color:#32465b;font-size:12px;font-weight:650;cursor:pointer;display:none}
-          #siwitiReportPreviewStatus.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-          #siwitiReportPreviewFooter{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:13px 16px;background:#fff;border-top:1px solid #e1e8f0;flex-shrink:0}
-          @media(max-width:640px){#siwitiReportPreviewOverlay{padding:0}#siwitiReportPreviewModal{width:100%;height:100dvh;max-height:100dvh;border-radius:0;border:0}#siwitiReportPreviewHeader{padding:12px 13px}#siwitiReportPreviewBody{padding:7px}#siwitiReportPreviewFooter{padding:11px 10px}#siwitiReportPreviewActions{gap:8px}#siwitiReportShareBtn,#siwitiReportDownloadBtn{flex:1;min-width:0;padding:12px 8px;font-size:12px}}
+          @media(max-width:640px){#siwitiReportPreviewOverlay{padding:0}#siwitiReportPreviewModal{width:100%;height:100dvh;max-height:100dvh;border-radius:0;border:0}#siwitiReportPreviewHeader{padding:12px 13px}#siwitiReportPreviewBody{padding:7px}#siwitiReportPreviewFooter{padding:11px 12px;align-items:stretch;flex-direction:column-reverse}#siwitiReportDownloadBtn{width:100%;min-height:48px}#siwitiReportPreviewHint{text-align:center}#siwitiReportPreviewToolbar{padding:9px 12px}}
         `;
         document.head.appendChild(styles);
       }
@@ -13910,14 +13899,14 @@ function loadSavingsGroupReports() {
             <div id="siwitiReportPreviewHeading"><strong>Ripoti iko tayari</strong><span>${cleanName.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span></div>
             <button id="siwitiReportPreviewClose" type="button" aria-label="Funga">&times;</button>
           </header>
+          <div id="siwitiReportPreviewToolbar">
+            <span id="siwitiReportPreviewStatus">Muonekano wa ripoti uko tayari</span>
+            <button id="siwitiReportFallbackBtn" type="button">Fungua Print</button>
+          </div>
           <div id="siwitiReportPreviewBody"><iframe id="siwitiReportPreviewFrame" title="Muonekano wa ripoti"></iframe></div>
           <footer id="siwitiReportPreviewFooter">
-            <span id="siwitiReportPreviewStatus" class="sr-only" aria-live="polite"></span>
-            <div id="siwitiReportPreviewActions">
-              <button id="siwitiReportShareBtn" type="button" disabled><i class="fab fa-whatsapp" aria-hidden="true"></i><span>Shiriki WhatsApp</span></button>
-              <button id="siwitiReportDownloadBtn" type="button" disabled><i class="fas fa-download" aria-hidden="true"></i><span>Download PDF</span></button>
-            </div>
-            <button id="siwitiReportFallbackBtn" type="button" hidden>Fungua Print</button>
+            <div id="siwitiReportPreviewHint">Ripoti itahifadhiwa kama PDF kwenye kifaa chako.</div>
+            <button id="siwitiReportDownloadBtn" type="button"><i class="fas fa-download" aria-hidden="true"></i><span>Download PDF</span></button>
           </footer>
         </section>`;
       document.body.appendChild(overlay);
@@ -13938,76 +13927,16 @@ function loadSavingsGroupReports() {
 
       const status = overlay.querySelector('#siwitiReportPreviewStatus');
       const downloadBtn = overlay.querySelector('#siwitiReportDownloadBtn');
-      const shareBtn = overlay.querySelector('#siwitiReportShareBtn');
       const fallbackBtn = overlay.querySelector('#siwitiReportFallbackBtn');
-      let preparedPdfBlob = null;
-      let preparePdfPromise = null;
-
       fallbackBtn.addEventListener('click', function() {
         try { frame.contentWindow.focus(); frame.contentWindow.print(); }
         catch (error) { status.textContent = 'Imeshindikana kufungua Print kwenye kifaa hiki.'; }
       });
 
-      const buildPdfBlob = function() {
-        if (preparedPdfBlob) return Promise.resolve(preparedPdfBlob);
-        if (preparePdfPromise) return preparePdfPromise;
-        preparePdfPromise = (async function() {
-          const html2pdf = await ensureSiwitiHtml2Pdf();
-          const reportDocument = frame.contentDocument;
-          if (!reportDocument || !reportDocument.body) {
-            throw new Error('Ripoti haijapakia kikamilifu. Jaribu tena.');
-          }
-          if (reportDocument.fonts && reportDocument.fonts.ready) {
-            try { await reportDocument.fonts.ready; } catch (_) {}
-          }
-          const images = Array.from(reportDocument.images || []);
-          await Promise.all(images.map(function(img) {
-            if (img.complete) return Promise.resolve();
-            return new Promise(function(resolve) {
-              img.addEventListener('load', resolve, { once: true });
-              img.addEventListener('error', resolve, { once: true });
-            });
-          }));
-          const options = {
-            margin: [8, 8, 12, 8],
-            filename: cleanName + '.pdf',
-            image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: {
-              scale: 2,
-              useCORS: true,
-              allowTaint: false,
-              backgroundColor: '#ffffff',
-              scrollX: 0,
-              scrollY: 0,
-              windowWidth: Math.max(reportDocument.documentElement.scrollWidth, reportDocument.body.scrollWidth, 794)
-            },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-            pagebreak: { mode: ['css', 'legacy'] }
-          };
-          const blob = await html2pdf().set(options).from(reportDocument.body).outputPdf('blob');
-          if (!(blob instanceof Blob) || blob.size < 100 || blob.type !== 'application/pdf') {
-            throw new Error('PDF haikutengenezwa kikamilifu. Tafadhali jaribu tena.');
-          }
-          preparedPdfBlob = blob;
-          return blob;
-        })().catch(function(error) {
-          preparePdfPromise = null;
-          throw error;
-        });
-        return preparePdfPromise;
-      };
-
-      const savePdfBlob = function(blob) {
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = cleanName + '.pdf';
-        anchor.style.display = 'none';
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        setTimeout(function() { URL.revokeObjectURL(url); }, 30000);
-      };
+      frame.addEventListener('load', function() {
+        status.textContent = 'Muonekano wa ripoti uko tayari';
+      }, { once: true });
+      frame.srcdoc = reportHtml;
 
       downloadBtn.addEventListener('click', async function() {
         const original = downloadBtn.innerHTML;
@@ -14036,7 +13965,6 @@ function loadSavingsGroupReports() {
           };
           await html2pdf().set(options).from(reportDocument.body).save();
           status.textContent = 'PDF imehifadhiwa kwenye kifaa chako.';
-          showQuickNotification('PDF imehifadhiwa kwenye kifaa chako.');
           downloadBtn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i><span>PDF Imehifadhiwa</span>';
           setTimeout(function() {
             if (downloadBtn.isConnected) {
@@ -14047,74 +13975,11 @@ function loadSavingsGroupReports() {
         } catch (error) {
           console.error('Siwiti PDF download error:', error);
           status.textContent = error.message || 'Imeshindikana kutengeneza PDF.';
-          fallbackBtn.hidden = false;
           fallbackBtn.style.display = 'inline-flex';
           downloadBtn.disabled = false;
           downloadBtn.innerHTML = original;
         }
       });
-
-      shareBtn.addEventListener('click', async function() {
-        const original = shareBtn.innerHTML;
-        shareBtn.disabled = true;
-        shareBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inaandaa PDF...</span>';
-        try {
-          const html2pdf = await ensureSiwitiHtml2Pdf();
-          const reportDocument = frame.contentDocument;
-          if (!reportDocument || !reportDocument.body) throw new Error('Ripoti haijapakia kikamilifu. Subiri kidogo kisha jaribu tena.');
-          const options = {
-            margin: [8, 8, 12, 8],
-            filename: cleanName + '.pdf',
-            image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: {
-              scale: 2,
-              useCORS: true,
-              allowTaint: false,
-              backgroundColor: '#ffffff',
-              scrollX: 0,
-              scrollY: 0,
-              windowWidth: Math.max(reportDocument.documentElement.scrollWidth, reportDocument.body.scrollWidth, 794)
-            },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-            pagebreak: { mode: ['css', 'legacy'] }
-          };
-          const blob = await html2pdf().set(options).from(reportDocument.body).outputPdf('blob');
-          if (!(blob instanceof Blob) || blob.size < 100 || blob.type !== 'application/pdf') {
-            throw new Error('PDF haikutengenezwa kikamilifu. Tafadhali jaribu tena.');
-          }
-          const file = new File([blob], cleanName + '.pdf', { type: 'application/pdf' });
-          if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) {
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = cleanName + '.pdf';
-            anchor.style.display = 'none';
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-            setTimeout(function() { URL.revokeObjectURL(url); }, 30000);
-            showQuickNotification('Kivinjari hiki hakiwezi kushiriki PDF moja kwa moja. PDF imepakuliwa; iambatishe kwenye WhatsApp.', 'error');
-            return;
-          }
-          await navigator.share({ files: [file], title: cleanName, text: 'Ripoti: ' + cleanName });
-          status.textContent = 'Faili la PDF limekabidhiwa kwenye menyu ya kushiriki.';
-          showQuickNotification('Chagua WhatsApp kwenye menyu ya kushiriki ili kutuma PDF.');
-        } catch (error) {
-          if (error && error.name !== 'AbortError') {
-            console.error('Siwiti PDF share error:', error);
-            status.textContent = error.message || 'Imeshindikana kushiriki faili.';
-            Notiflix.Notify.failure('Imeshindikana kushiriki PDF. Tafadhali jaribu tena.');
-          }
-        } finally {
-          shareBtn.disabled = false;
-          shareBtn.innerHTML = original;
-        }
-      });
-
-      frame.addEventListener('load', function() {
-        status.textContent = 'PDF iko tayari.';
-      }, { once: true });
-      frame.srcdoc = reportHtml;
     }
 
     function generateFinancialReport() {
@@ -14151,7 +14016,7 @@ function loadSavingsGroupReports() {
         
         if (data.status === 'success' && data.reportHtml) {
           showLegacyReportPreviewModal(null, data.reportHtml, data.fileName);
-          showQuickNotification('Ripoti imeandaliwa.');
+          showQuickNotification('Ripoti iko tayari. Tumia Download PDF kwenye dirisha la ripoti.');
         } else if (data.status === 'success' && data.pdfBase64) {
           forceDownloadPDF(data.pdfBase64, data.fileName, data.mimeType, data.downloadUrl);
           showQuickNotification('Ripoti imetengenezwa kikamilifu');
@@ -14214,7 +14079,7 @@ function generateTypeReport() {
         
         if (data.status === 'success' && data.reportHtml) {
           showLegacyReportPreviewModal(null, data.reportHtml, data.fileName);
-          showQuickNotification(`Ripoti ya ${reportTypeName} imeandaliwa.`);
+          showQuickNotification(`Ripoti ya ${reportTypeName} iko tayari. Tumia Download PDF kwenye dirisha la ripoti.`);
         } else if (data.status === 'success' && data.pdfBase64) {
           forceDownloadPDF(data.pdfBase64, data.fileName, data.mimeType, data.downloadUrl);
           showQuickNotification(`Ripoti ya ${reportTypeName} imetengenezwa`);
@@ -20681,9 +20546,9 @@ function checkUserIsLeaderAndUpdateModal() {
   .then(res => res.json())
   .then(data => {
     if (data.status === 'success') {
-      currentUserIsLeader = !!(data.isLeader && data.canAddTransaction);
+      currentUserIsLeader = data.isLeader;
       currentLeaderData = data.leaderData;
-      updateModalFooterForLeadership(currentUserIsLeader);
+      updateModalFooterForLeadership(data.isLeader);
       updateModalHeaderForLeadership(data.isLeader);
     } else {
       updateModalFooterForLeadership(false);
@@ -20789,8 +20654,7 @@ function showAddTransactionForMember() {
         description: document.getElementById('pendingTransactionDescription').value,
         category: document.getElementById('pendingTransactionCategory').value,
         date: document.getElementById('pendingTransactionDate').value,
-        notes: document.getElementById('pendingTransactionNotes').value,
-        pendingId: 'PND_' + Date.now() + '_' + Math.random().toString(36).slice(2,10)
+        notes: document.getElementById('pendingTransactionNotes').value
       };
       
       // Validation
@@ -20816,9 +20680,6 @@ function showAddTransactionForMember() {
         body: JSON.stringify({
           action: 'addPendingTransaction',
           dbId: currentMemberAccount.dbId,
-          memberId: currentMemberAccount.memberId,
-          sessionToken: localStorage.getItem('memberSessionToken') || '',
-          requestId: transactionData.pendingId,
           transactionData: transactionData,
           addedBy: currentMemberAccount.memberId
         })
@@ -22084,8 +21945,7 @@ function showResubmitForm(transaction) {
         description: document.getElementById('resubmitDescription').value,
         category: transaction.Category,
         date: document.getElementById('resubmitDate').value,
-        notes: document.getElementById('resubmitNotes').value,
-        pendingId: 'PND_RESUBMIT_' + Date.now() + '_' + Math.random().toString(36).slice(2,10)
+        notes: document.getElementById('resubmitNotes').value
       };
       
       // Validation
@@ -22110,9 +21970,6 @@ function showResubmitForm(transaction) {
         body: JSON.stringify({
           action: 'addPendingTransaction',
           dbId: currentMemberAccount.dbId,
-          memberId: currentMemberAccount.memberId,
-          sessionToken: localStorage.getItem('memberSessionToken') || '',
-          requestId: transactionData.pendingId,
           transactionData: transactionData,
           addedBy: currentMemberAccount.memberId
         })
