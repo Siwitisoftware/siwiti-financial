@@ -7561,8 +7561,6 @@ function mpGenerateLeaderReport(kind) {
   if(startDate!=='all' && endDate!=='all' && startDate>endDate) { Notiflix.Notify.failure('Tarehe ya Kuanzia haiwezi kuwa baada ya tarehe ya mwisho'); return; }
   const button=document.getElementById(kind==='full'?'mpFullReportBtn':'mpTypeReportBtn'), original=button?button.innerHTML:'';
   if(button){button.disabled=true;button.innerHTML='<i class="fas fa-spinner fa-spin"></i> Inatengeneza...';}
-  const reportWindow=window.open('','_blank');
-  if(!reportWindow){if(button){button.disabled=false;button.innerHTML=original;}Notiflix.Notify.failure('Ruhusu pop-ups kwenye browser ili kufungua ripoti.');return;}
   fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({
     action:'generateMemberPortalFinancialReport',dbId:mpDbId,memberId:mpMemberId,reportKind:kind,
     reportType:kind==='type'?(document.getElementById('mpReportType')?.value||'Income'):'',
@@ -7570,14 +7568,14 @@ function mpGenerateLeaderReport(kind) {
   })}).then(res=>res.json()).then(data=>{
     if(data.status!=='success') throw new Error(data.message||'Imeshindwa kutengeneza ripoti');
     if(data.reportHtml){
-      openLegacyReportPrintWindow(reportWindow,data.reportHtml,data.fileName);
-      Notiflix.Notify.success('Ripoti imeandaliwa. Chagua Save as PDF kwenye dirisha la uchapishaji.');
+      showLegacyReportPreviewModal(null,data.reportHtml,data.fileName);
+      Notiflix.Notify.success('Ripoti iko tayari. Tumia Download PDF kwenye dirisha la ripoti.');
     }else if(data.pdfBase64){
-      if(!reportWindow.closed)reportWindow.close();
+      
       forceDownloadPDF(data.pdfBase64,data.fileName,data.mimeType,data.downloadUrl);
       Notiflix.Notify.success('Ripoti imetengenezwa kikamilifu');
     }else throw new Error('Maudhui ya ripoti hayakupatikana.');
-  }).catch(err=>{if(reportWindow&&!reportWindow.closed)reportWindow.close();Notiflix.Notify.failure(err.message||'Hitilafu ya kutengeneza ripoti')})
+  }).catch(err=>Notiflix.Notify.failure(err.message||'Hitilafu ya kutengeneza ripoti'))
     .finally(()=>{if(button){button.disabled=false;button.innerHTML=original;}});
 }
 
@@ -13829,28 +13827,159 @@ function loadSavingsGroupReports() {
       };
     }
     
-    function openLegacyReportPrintWindow(reportWindow, reportHtml, fileName) {
-      if (!reportWindow || reportWindow.closed) throw new Error('Dirisha la ripoti halikufunguka. Ruhusu pop-ups kisha jaribu tena.');
-      if (!reportHtml || typeof reportHtml !== 'string') throw new Error('Maudhui ya ripoti hayakupatikana.');
-      const doc = reportWindow.document;
-      doc.open();
-      doc.write(reportHtml);
-      doc.close();
-      const suggestedName = String(fileName || 'Ripoti.pdf').replace(/\.pdf$/i, '') || 'Ripoti';
-      const printWhenReady = function() {
-        try {
-          reportWindow.document.title = suggestedName;
-          reportWindow.focus();
-          setTimeout(function() {
-            try { reportWindow.print(); }
-            catch (e) { console.error('Report print error:', e); }
-          }, 650);
-        } catch (e) {
-          console.error('Report window error:', e);
-        }
+
+    // Modern in-app report preview: never opens an about:blank tab or browser print window.
+    function ensureSiwitiHtml2Pdf() {
+      if (typeof window.html2pdf === 'function') return Promise.resolve(window.html2pdf);
+      if (window.__siwitiHtml2PdfPromise) return window.__siwitiHtml2PdfPromise;
+      window.__siwitiHtml2PdfPromise = new Promise(function(resolve, reject) {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        script.async = true;
+        script.onload = function() {
+          if (typeof window.html2pdf === 'function') resolve(window.html2pdf);
+          else reject(new Error('PDF engine haikupatikana baada ya kupakia.'));
+        };
+        script.onerror = function() {
+          window.__siwitiHtml2PdfPromise = null;
+          reject(new Error('Imeshindikana kupakia huduma ya PDF. Hakikisha intaneti ipo kisha jaribu tena.'));
+        };
+        document.head.appendChild(script);
+      });
+      return window.__siwitiHtml2PdfPromise;
+    }
+
+    function showLegacyReportPreviewModal(_unusedWindow, reportHtml, fileName) {
+      if (!reportHtml || typeof reportHtml !== 'string') {
+        throw new Error('Maudhui ya ripoti hayakupatikana.');
+      }
+
+      const cleanName = String(fileName || 'Ripoti.pdf')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\.pdf$/i, '')
+        .trim() || 'Ripoti';
+
+      // Remove an older preview if the user generates another report.
+      const previous = document.getElementById('siwitiReportPreviewOverlay');
+      if (previous) previous.remove();
+
+      if (!document.getElementById('siwitiReportPreviewStyles')) {
+        const styles = document.createElement('style');
+        styles.id = 'siwitiReportPreviewStyles';
+        styles.textContent = `
+          #siwitiReportPreviewOverlay{position:fixed;inset:0;z-index:2147483000;background:rgba(10,22,38,.72);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+          #siwitiReportPreviewModal{width:min(1120px,100%);height:min(94dvh,960px);background:#f4f7fb;border:1px solid rgba(255,255,255,.28);border-radius:20px;box-shadow:0 24px 80px rgba(0,0,0,.34);display:flex;flex-direction:column;overflow:hidden;color:#172b43;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+          #siwitiReportPreviewHeader{display:flex;align-items:center;gap:13px;padding:15px 18px;background:linear-gradient(120deg,#102c46,#174d6c);color:#fff;flex-shrink:0}
+          #siwitiReportPreviewIcon{width:42px;height:42px;border-radius:13px;background:rgba(255,255,255,.13);display:grid;place-items:center;font-size:19px}
+          #siwitiReportPreviewHeading{min-width:0;flex:1}
+          #siwitiReportPreviewHeading strong{display:block;font-size:15px;letter-spacing:.2px}
+          #siwitiReportPreviewHeading span{display:block;font-size:11px;opacity:.78;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          #siwitiReportPreviewClose{width:38px;height:38px;border:0;border-radius:11px;background:rgba(255,255,255,.12);color:#fff;font-size:22px;cursor:pointer}
+          #siwitiReportPreviewToolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:#fff;border-bottom:1px solid #e1e8f0;flex-shrink:0}
+          #siwitiReportPreviewStatus{font-size:12px;color:#53657a;display:flex;align-items:center;gap:8px}
+          #siwitiReportPreviewStatus:before{content:"";width:8px;height:8px;border-radius:50%;background:#22a06b;display:inline-block}
+          #siwitiReportPreviewBody{flex:1;min-height:0;padding:12px;background:#e8edf3}
+          #siwitiReportPreviewFrame{display:block;width:100%;height:100%;border:1px solid #d7e0e9;border-radius:10px;background:#fff}
+          #siwitiReportPreviewFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;background:#fff;border-top:1px solid #e1e8f0;flex-shrink:0}
+          #siwitiReportPreviewHint{font-size:11px;color:#718096;line-height:1.45}
+          #siwitiReportDownloadBtn{border:0;border-radius:12px;padding:13px 20px;background:linear-gradient(135deg,#13845c,#08734f);color:#fff;font-size:13px;font-weight:750;letter-spacing:.15px;box-shadow:0 5px 14px rgba(8,115,79,.22);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:168px}
+          #siwitiReportDownloadBtn:disabled{opacity:.65;cursor:wait}
+          #siwitiReportFallbackBtn{border:1px solid #d5dee8;border-radius:10px;padding:10px 13px;background:#fff;color:#32465b;font-size:12px;font-weight:650;cursor:pointer;display:none}
+          @media(max-width:640px){#siwitiReportPreviewOverlay{padding:0}#siwitiReportPreviewModal{width:100%;height:100dvh;max-height:100dvh;border-radius:0;border:0}#siwitiReportPreviewHeader{padding:12px 13px}#siwitiReportPreviewBody{padding:7px}#siwitiReportPreviewFooter{padding:11px 12px;align-items:stretch;flex-direction:column-reverse}#siwitiReportDownloadBtn{width:100%;min-height:48px}#siwitiReportPreviewHint{text-align:center}#siwitiReportPreviewToolbar{padding:9px 12px}}
+        `;
+        document.head.appendChild(styles);
+      }
+
+      const overlay = document.createElement('div');
+      overlay.id = 'siwitiReportPreviewOverlay';
+      overlay.innerHTML = `
+        <section id="siwitiReportPreviewModal" role="dialog" aria-modal="true" aria-label="Muonekano wa ripoti">
+          <header id="siwitiReportPreviewHeader">
+            <div id="siwitiReportPreviewIcon"><i class="fas fa-file-pdf" aria-hidden="true"></i></div>
+            <div id="siwitiReportPreviewHeading"><strong>Ripoti iko tayari</strong><span>${cleanName.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span></div>
+            <button id="siwitiReportPreviewClose" type="button" aria-label="Funga">&times;</button>
+          </header>
+          <div id="siwitiReportPreviewToolbar">
+            <span id="siwitiReportPreviewStatus">Muonekano wa ripoti uko tayari</span>
+            <button id="siwitiReportFallbackBtn" type="button">Fungua Print</button>
+          </div>
+          <div id="siwitiReportPreviewBody"><iframe id="siwitiReportPreviewFrame" title="Muonekano wa ripoti"></iframe></div>
+          <footer id="siwitiReportPreviewFooter">
+            <div id="siwitiReportPreviewHint">Ripoti itahifadhiwa kama PDF kwenye kifaa chako.</div>
+            <button id="siwitiReportDownloadBtn" type="button"><i class="fas fa-download" aria-hidden="true"></i><span>Download PDF</span></button>
+          </footer>
+        </section>`;
+      document.body.appendChild(overlay);
+
+      const frame = overlay.querySelector('#siwitiReportPreviewFrame');
+      const close = function() {
+        overlay.remove();
+        document.removeEventListener('keydown', onKeyDown);
       };
-      if (doc.readyState === 'complete') setTimeout(printWhenReady, 250);
-      else reportWindow.addEventListener('load', printWhenReady, { once: true });
+      const onKeyDown = function(event) {
+        if (event.key === 'Escape') close();
+      };
+      overlay.querySelector('#siwitiReportPreviewClose').addEventListener('click', close);
+      overlay.addEventListener('click', function(event) {
+        if (event.target === overlay) close();
+      });
+      document.addEventListener('keydown', onKeyDown);
+
+      const status = overlay.querySelector('#siwitiReportPreviewStatus');
+      const downloadBtn = overlay.querySelector('#siwitiReportDownloadBtn');
+      const fallbackBtn = overlay.querySelector('#siwitiReportFallbackBtn');
+      fallbackBtn.addEventListener('click', function() {
+        try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+        catch (error) { status.textContent = 'Imeshindikana kufungua Print kwenye kifaa hiki.'; }
+      });
+
+      frame.addEventListener('load', function() {
+        status.textContent = 'Muonekano wa ripoti uko tayari';
+      }, { once: true });
+      frame.srcdoc = reportHtml;
+
+      downloadBtn.addEventListener('click', async function() {
+        const original = downloadBtn.innerHTML;
+        downloadBtn.disabled = true;
+        downloadBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>Inatengeneza PDF...</span>';
+        status.textContent = 'PDF inatengenezwa. Tafadhali subiri...';
+        try {
+          const html2pdf = await ensureSiwitiHtml2Pdf();
+          const reportDocument = frame.contentDocument;
+          if (!reportDocument || !reportDocument.body) throw new Error('Ripoti haijapakia kikamilifu. Subiri kidogo kisha jaribu tena.');
+          const options = {
+            margin: [8, 8, 12, 8],
+            filename: cleanName + '.pdf',
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: {
+              scale: 2,
+              useCORS: true,
+              allowTaint: false,
+              backgroundColor: '#ffffff',
+              scrollX: 0,
+              scrollY: 0,
+              windowWidth: Math.max(reportDocument.documentElement.scrollWidth, reportDocument.body.scrollWidth, 794)
+            },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css', 'legacy'] }
+          };
+          await html2pdf().set(options).from(reportDocument.body).save();
+          status.textContent = 'PDF imehifadhiwa kwenye kifaa chako.';
+          downloadBtn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i><span>PDF Imehifadhiwa</span>';
+          setTimeout(function() {
+            if (downloadBtn.isConnected) {
+              downloadBtn.disabled = false;
+              downloadBtn.innerHTML = original;
+            }
+          }, 2200);
+        } catch (error) {
+          console.error('Siwiti PDF download error:', error);
+          status.textContent = error.message || 'Imeshindikana kutengeneza PDF.';
+          fallbackBtn.style.display = 'inline-flex';
+          downloadBtn.disabled = false;
+          downloadBtn.innerHTML = original;
+        }
+      });
     }
 
     function generateFinancialReport() {
@@ -13867,13 +13996,6 @@ function loadSavingsGroupReports() {
       reportBtn.disabled = true;
       reportBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Inatengeneza...';
       
-      const reportWindow = window.open('', '_blank');
-      if (!reportWindow) {
-        reportBtn.disabled = false;
-        reportBtn.innerHTML = originalText;
-        showQuickNotification('Ruhusu pop-ups kwenye browser ili kufungua ripoti.', 'error');
-        return;
-      }
       const dateRange = getReportDateRange();
       
       fetchWithTimeout(SCRIPT_URL, {
@@ -13893,14 +14015,12 @@ function loadSavingsGroupReports() {
         reportBtn.innerHTML = originalText;
         
         if (data.status === 'success' && data.reportHtml) {
-          openLegacyReportPrintWindow(reportWindow, data.reportHtml, data.fileName);
-          showQuickNotification('Ripoti imeandaliwa. Chagua Save as PDF kwenye dirisha la uchapishaji.');
+          showLegacyReportPreviewModal(null, data.reportHtml, data.fileName);
+          showQuickNotification('Ripoti iko tayari. Tumia Download PDF kwenye dirisha la ripoti.');
         } else if (data.status === 'success' && data.pdfBase64) {
-          if (!reportWindow.closed) reportWindow.close();
           forceDownloadPDF(data.pdfBase64, data.fileName, data.mimeType, data.downloadUrl);
           showQuickNotification('Ripoti imetengenezwa kikamilifu');
         } else {
-          if (!reportWindow.closed) reportWindow.close();
           showQuickNotification(data.message, 'error');
         }
       })
@@ -13908,8 +14028,6 @@ function loadSavingsGroupReports() {
         // Restore button
         reportBtn.disabled = false;
         reportBtn.innerHTML = originalText;
-        
-        if (reportWindow && !reportWindow.closed) reportWindow.close();
         showQuickNotification('Hitilafu ya mtandao: ' + error.message, 'error');
       });
     }
@@ -13940,13 +14058,6 @@ function generateTypeReport() {
       typeReportBtn.disabled = true;
       typeReportBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Inatengeneza...';
       
-      const reportWindow = window.open('', '_blank');
-      if (!reportWindow) {
-        typeReportBtn.disabled = false;
-        typeReportBtn.innerHTML = originalText;
-        showQuickNotification('Ruhusu pop-ups kwenye browser ili kufungua ripoti.', 'error');
-        return;
-      }
       const typeDateRange = getReportDateRange();
       
       fetchWithTimeout(SCRIPT_URL, {
@@ -13967,14 +14078,12 @@ function generateTypeReport() {
         typeReportBtn.innerHTML = originalText;
         
         if (data.status === 'success' && data.reportHtml) {
-          openLegacyReportPrintWindow(reportWindow, data.reportHtml, data.fileName);
-          showQuickNotification(`Ripoti ya ${reportTypeName} imeandaliwa. Chagua Save as PDF kwenye dirisha la uchapishaji.`);
+          showLegacyReportPreviewModal(null, data.reportHtml, data.fileName);
+          showQuickNotification(`Ripoti ya ${reportTypeName} iko tayari. Tumia Download PDF kwenye dirisha la ripoti.`);
         } else if (data.status === 'success' && data.pdfBase64) {
-          if (!reportWindow.closed) reportWindow.close();
           forceDownloadPDF(data.pdfBase64, data.fileName, data.mimeType, data.downloadUrl);
           showQuickNotification(`Ripoti ya ${reportTypeName} imetengenezwa`);
         } else {
-          if (!reportWindow.closed) reportWindow.close();
           showQuickNotification(data.message, 'error');
         }
       })
@@ -13982,8 +14091,6 @@ function generateTypeReport() {
         // Restore button
         typeReportBtn.disabled = false;
         typeReportBtn.innerHTML = originalText;
-        
-        if (reportWindow && !reportWindow.closed) reportWindow.close();
         showQuickNotification('Hitilafu ya mtandao: ' + error.message, 'error');
       });
     }
