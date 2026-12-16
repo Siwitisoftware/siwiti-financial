@@ -494,8 +494,12 @@ async function handlePasswordRecovery(payload, env) {
     env.DB.prepare('INSERT INTO password_reset_tokens(token_hash,user_id,account_id,created_at,expires_at) VALUES(?,?,?,?,?)')
       .bind(tokenHash,user.id,user.account_id,created,expires)
   ]);
-  const base=String(env.APP_BASE_URL).replace(/\/+$/,'');
-  const resetUrl=`${base}/?action=reset-password&token=${encodeURIComponent(raw+'.'+signature)}`;
+  // Build an absolute URL to the standalone reset screen. URL() deliberately
+  // discards any old hash route/query from APP_BASE_URL so email links can never
+  // land on /#login or be interpreted as ordinary app navigation.
+  const resetPageUrl=new URL('/reset-password',String(env.APP_BASE_URL));
+  resetPageUrl.searchParams.set('token',raw+'.'+signature);
+  const resetUrl=resetPageUrl.toString();
   try { await sendPasswordResetEmail(env,email,resetUrl); }
   catch(e) {
     await env.DB.prepare('DELETE FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL').bind(tokenHash).run();
