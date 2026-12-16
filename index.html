@@ -7238,23 +7238,25 @@ function mpBuildLoanRequestsHtml(requests) {
       // tu, PDF iliyotengenezwa wakati wa idhinisho) ambayo ilikuwa ikisababisha
       // hitilafu "Kiungo cha faili si sahihi" mara nyingi
       const matchedLoan = (mpLastData && mpLastData.loans || []).find(l => l['Loan ID'] === req['Loan ID']);
-      const hasForm = matchedLoan && matchedLoan['Application Form URL'];
-      const hasContract = matchedLoan && matchedLoan['Contract URL'];
+      const hasForm = matchedLoan && siwitiSafeUrl(matchedLoan['Application Form URL']);
+      const hasContract = matchedLoan && siwitiSafeUrl(matchedLoan['Contract URL']);
+      const requestForm = siwitiSafeUrl(req['Uploaded Form URL']);
+      const requestContract = siwitiSafeUrl(req['Uploaded Contract URL']);
       
-      if (hasForm || hasContract) {
+      if (hasForm || hasContract || requestForm || requestContract) {
         actionHtml = `
           <p style="font-size:12px; color:#666; margin:6px 0 4px;">Tazama Fomu na Mkataba:</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
-            ${hasForm
-              ? `<button onclick="openLoanDocument('${hasForm}', 'Fomu ya Maombi', mpDbId)" style="flex:1; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-size:13px;"><i class="fas fa-file-pdf"></i> Fomu</button>`
+            ${(hasForm || requestForm)
+              ? `<button onclick="openLoanDocument('${hasForm || requestForm}', 'Fomu ya Maombi', mpDbId, ${siwitiSafeJsArg(req['Member ID'])})" style="flex:1; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-size:13px;"><i class="fas fa-file-pdf"></i> Fomu</button>`
               : `<span style="font-size:12px; color:#999;">Hakuna Fomu</span>`}
-            ${hasContract
-              ? `<button onclick="openLoanDocument('${hasContract}', 'Mkataba', mpDbId)" style="flex:1; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-size:13px;"><i class="fas fa-file-contract"></i> Mkataba</button>`
+            ${(hasContract || requestContract)
+              ? `<button onclick="openLoanDocument('${hasContract || requestContract}', 'Mkataba', mpDbId, ${siwitiSafeJsArg(req['Member ID'])})" style="flex:1; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-size:13px;"><i class="fas fa-file-contract"></i> Mkataba</button>`
               : `<span style="font-size:12px; color:#999;">Hakuna Mkataba</span>`}
           </div>
         `;
-      } else if (req['Signed Form URL']) {
-        actionHtml = `<button onclick="openLoanDocument('${req['Signed Form URL']}', 'Fomu Iliyosainiwa', mpDbId)" style="width:100%; margin-top:8px; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-size:13px;"><i class="fas fa-eye"></i> Tazama Fomu na Mkataba</button>`;
+      } else if (siwitiSafeUrl(req['Signed Form URL'])) {
+        actionHtml = `<button onclick="openLoanDocument('${siwitiSafeUrl(req['Signed Form URL'])}', 'Fomu Iliyosainiwa', mpDbId, ${siwitiSafeJsArg(req['Member ID'])})" style="width:100%; margin-top:8px; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-size:13px;"><i class="fas fa-eye"></i> Tazama Fomu na Mkataba</button>`;
       }
     } else if (req['Status'] === 'Pending' && mpLastData && mpLastData.canManageLoans) {
       actionHtml = '<p style="font-size:12px;color:#8a6d1f;margin:6px 0;">Ombi linasubiri uamuzi wa msimamizi wa mikopo.</p>';
@@ -10743,6 +10745,7 @@ function viewEnlargedPhoto(photoUrl, personName) {
 
 let pendingMemberPhotoDataUri = null;
 let editMemberPhotoState = null;
+let editMemberPhotoChanged = false;
 
 function handleMemberPhotoSelect(event, context) {
   const file = event.target.files[0];
@@ -10791,6 +10794,7 @@ function handleMemberPhotoSelect(event, context) {
     
     if (context === 'edit') {
       editMemberPhotoState = dataUri;
+      editMemberPhotoChanged = true;
     } else {
       pendingMemberPhotoDataUri = dataUri;
     }
@@ -10826,6 +10830,7 @@ function removeMemberPhotoPreview() {
 
 function removeEditMemberPhotoPreview() {
   editMemberPhotoState = '';
+  editMemberPhotoChanged = true;
   const previewImg = document.getElementById('editMemberPhotoPreviewImg');
   const placeholderIcon = document.getElementById('editMemberPhotoPlaceholderIcon');
   const removeBtn = document.getElementById('editMemberPhotoRemoveBtn');
@@ -11258,7 +11263,12 @@ function siwitiSafeJsArg(value) {
 }
 function siwitiSafeUrl(value) {
   const url = String(value ?? '').trim();
-  return /^https?:\/\//i.test(url) ? url : '';
+  // Current R2-backed loan files are stored as account-scoped object keys,
+  // not public HTTPS URLs. Accept only the known private loan-document key
+  // shapes; keep external legacy links restricted to HTTPS.
+  if (/^https:\/\//i.test(url)) return url;
+  if (/^[A-Za-z0-9_-]{6,100}\/(?:member-loan-documents|loan-documents)\/[A-Za-z0-9_-]{1,120}\/[A-Za-z0-9_.-]{1,100}\.(?:pdf|png|jpe?g|webp)$/i.test(url)) return url;
+  return '';
 }
 function siwitiSafeImage(value) {
   const image=String(value ?? '').trim();
@@ -11342,6 +11352,7 @@ function updateMembersTable(members) {
     
     function showEditMemberForm(member) {
   editMemberPhotoState = member['Profile Picture'] || '';
+  editMemberPhotoChanged = false;
   const hasPhoto = !!editMemberPhotoState;
   
   Swal.fire({
@@ -11416,7 +11427,7 @@ function updateMembersTable(members) {
         'Address': document.getElementById('editMemberAddress').value,
         'NIDA Number': editedNida,
         'Status': document.getElementById('editMemberStatus').value,
-        'Profile Picture': editMemberPhotoState || ''
+        ...(editMemberPhotoChanged ? {'Profile Picture': editMemberPhotoState || ''} : {})
       };
       
       if (!memberData['Full Name']) {
@@ -18062,7 +18073,7 @@ function loadLoanBorrowersInfo() {
 // akaunti/Drive), na "viewer" hiyo yenyewe ina kitufe chake cha "Pakua" (Download)
 // endapo mtumiaji anataka kuihifadhi - hivyo hatuhitaji tena kusoma faili upande wa
 // server kabisa, muundo wa URL pekee unatosha.
-function openLoanDocument(fileUrl, label, dbIdOverride) {
+function openLoanDocument(fileUrl, label, dbIdOverride, documentMemberId) {
   // MUHIMU (rekebisho la mwisho kabisa): "iframe" yenye "blob:" URL haiaminiki
   // kwenye Chrome ya Android - badala ya kuonesha PDF ndani ya ukurasa, Android
   // mara nyingi inaonesha "kifungua faili" cha jumla (kama picha uliyotuma) badala
@@ -18081,7 +18092,7 @@ function openLoanDocument(fileUrl, label, dbIdOverride) {
   
   fetchWithTimeout(SCRIPT_URL, {
     method: 'POST',
-    body: JSON.stringify({ action: 'getLoanDocumentFile', dbId: effectiveDbId, fileUrl: fileUrl, memberId: dbIdOverride ? mpMemberId : '', email: currentUserEmail || '' })
+    body: JSON.stringify({ action: 'getLoanDocumentFile', dbId: effectiveDbId, fileUrl: fileUrl, memberId: dbIdOverride ? mpMemberId : '', documentMemberId: documentMemberId || '', email: currentUserEmail || '' })
   })
   .then(res => res.json())
   .then(data => {
@@ -19824,7 +19835,14 @@ function loadDiscoverExpenses() {
       .sort((a, b) => new Date(b.Date) - new Date(a.Date));
     
     // Summary za Mapato: Jumla ya Mapato, Matumizi, Halisi
-    const totalIncome = allDiscoverIncome.reduce((sum, t) => sum + (parseFloat(t.Amount) || 0), 0);
+    // Marejesho ya mkopo yana sehemu mbili: mtaji (kurudishwa kwa mfuko)
+    // na riba/tozo (mapato). Mtaji hauhesabiwi kama mapato mapya.
+    const totalIncome = allDiscoverIncome.reduce((sum, t) => {
+      const amount = parseFloat(t.Amount) || 0;
+      const principalRecovery = currentAccountType === 'savings_group'
+        ? Math.max(0, Number(t['Loan Principal Portion'] || 0)) : 0;
+      return sum + Math.max(0, amount - principalRecovery);
+    }, 0);
     const totalExpenseForIncomeTab = allDiscoverExpenses.reduce((sum, t) => sum + (parseFloat(t.Amount) || 0), 0);
     document.getElementById('discoverIncomeTotalIncome').textContent = formatCurrency(totalIncome);
     document.getElementById('discoverIncomeTotalExpense').textContent = formatCurrency(totalExpenseForIncomeTab);
@@ -23547,40 +23565,68 @@ document.addEventListener('click', function(event) {
 
 <div id="passwordResetPanel" class="hidden" style="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:18px">
  <div style="background:#fff;color:#222;border-radius:14px;padding:24px;max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3)">
-  <h2 style="margin-top:0">Weka Nenosiri Jipya</h2>
-  <p>Weka nenosiri jipya la akaunti yako ya Siwiti Financial.</p>
-  <label for="newResetPassword">Nenosiri jipya</label>
-  <input id="newResetPassword" type="password" autocomplete="new-password" style="width:100%;padding:12px;margin:8px 0 14px;box-sizing:border-box" minlength="8">
-  <label for="confirmResetPassword">Rudia nenosiri</label>
-  <input id="confirmResetPassword" type="password" autocomplete="new-password" style="width:100%;padding:12px;margin:8px 0 14px;box-sizing:border-box" minlength="8">
-  <button id="submitPasswordReset" type="button" class="btn btn-success" style="width:100%">Hifadhi Nenosiri Jipya</button>
-  <p id="passwordResetMessage" role="status" style="margin-bottom:0"></p>
+  <h2 id="passwordResetTitle" style="margin-top:0">Weka Nenosiri Jipya</h2>
+  <p id="passwordResetIntro">Kiungo chako kinathibitishwa. Tafadhali subiri...</p>
+  <div id="passwordResetForm" hidden>
+   <p>Weka nenosiri jipya la akaunti yako ya Siwiti Financial. Kiungo hiki kinaisha muda baada ya dakika 10 tangu kutumwa.</p>
+   <label for="newResetPassword">Nenosiri jipya</label>
+   <input id="newResetPassword" type="password" autocomplete="new-password" style="width:100%;padding:12px;margin:8px 0 14px;box-sizing:border-box" minlength="8" required>
+   <label for="confirmResetPassword">Rudia nenosiri</label>
+   <input id="confirmResetPassword" type="password" autocomplete="new-password" style="width:100%;padding:12px;margin:8px 0 14px;box-sizing:border-box" minlength="8" required>
+   <button id="submitPasswordReset" type="button" class="btn btn-success" style="width:100%">Hifadhi Nenosiri Jipya</button>
+  </div>
+  <p id="passwordResetMessage" role="status" aria-live="polite" style="margin-bottom:0"></p>
  </div>
 </div>
 <script>
 (function(){
  const params=new URLSearchParams(location.search);
  const token=params.get('token');
- if(!token || params.get('action')!=='reset-password') return;
+ if(params.get('action')!=='reset-password') return;
  const panel=document.getElementById('passwordResetPanel');
+ if(!panel) return;
+ // Ongeza panel juu ya mfumo na uondoe .hidden (display:none!important).
+ panel.classList.remove('hidden');
  panel.style.display='flex';
- document.getElementById('submitPasswordReset').addEventListener('click',async function(){
-  const p=document.getElementById('newResetPassword').value;
-  const c=document.getElementById('confirmResetPassword').value;
-  const msg=document.getElementById('passwordResetMessage');
-  if(p!==c){msg.textContent='Nenosiri halifanani.';return;}
-  if(p.length<8 || !/[A-Z]/.test(p)||!/[a-z]/.test(p)||!/[0-9]/.test(p)){msg.textContent='Tumia herufi 8+, kubwa, ndogo na namba.';return;}
-  this.disabled=true;this.textContent='Inahifadhi...';
+ panel.setAttribute('role','dialog');
+ panel.setAttribute('aria-modal','true');
+ panel.setAttribute('aria-labelledby','passwordResetTitle');
+ const intro=document.getElementById('passwordResetIntro');
+ const form=document.getElementById('passwordResetForm');
+ const msg=document.getElementById('passwordResetMessage');
+ const submit=document.getElementById('submitPasswordReset');
+ const passwordInput=document.getElementById('newResetPassword');
+ const showInvalid=function(message){form.hidden=true;intro.textContent='Kiungo hakiwezi kutumika.';msg.textContent=message||'Kiungo hiki si sahihi, tayari kimetumika au kimeisha muda. Omba kiungo kipya cha kurejesha nenosiri.';};
+ if(!token){showInvalid('Kiungo hakina token ya uthibitishaji. Rudi kwenye ukurasa wa kuingia na uombe kiungo kipya.');return;}
+ (async function(){
   try{
-   const response=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'recoverPassword',resetToken:token,newPassword:p})});
+   const checkResponse=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({action:'recoverPassword',resetToken:token,validateOnly:true})});
+   const check=await checkResponse.json();
+   if(!checkResponse.ok||check.status!=='success'||check.valid!==true){showInvalid(check.message);return;}
+   intro.textContent='Kiungo kimethibitishwa. Unaweza kuweka nenosiri jipya sasa.';
+   form.hidden=false;
+   if(passwordInput) passwordInput.focus();
+  }catch(e){
+   intro.textContent='Imeshindikana kuthibitisha kiungo.';
+   msg.textContent='Hakuna muunganisho wa kutosha na mfumo. Hakikisha intaneti ipo kisha fungua tena kiungo.';
+  }
+ })();
+ submit.addEventListener('click',async function(){
+  const p=passwordInput.value;
+  const c=document.getElementById('confirmResetPassword').value;
+  if(p!==c){msg.textContent='Nenosiri halifanani.';return;}
+  if(p.length<8 || !/[A-Z]/.test(p)||!/[a-z]/.test(p)||!/[0-9]/.test(p)){msg.textContent='Tumia angalau herufi 8, herufi kubwa, herufi ndogo na namba.';return;}
+  this.disabled=true;this.textContent='Inahifadhi...';msg.textContent='';
+  try{
+   const response=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({action:'recoverPassword',resetToken:token,newPassword:p})});
    const data=await response.json();
    msg.textContent=data.message||'';
-   if(data.status==='success'){
+   if(response.ok&&data.status==='success'){
     history.replaceState({},document.title,location.pathname);
-    document.getElementById('newResetPassword').value='';
-    document.getElementById('confirmResetPassword').value='';
+    passwordInput.value='';document.getElementById('confirmResetPassword').value='';
+    form.hidden=true;intro.textContent='Nenosiri limebadilishwa kikamilifu.';
     this.textContent='Imekamilika';
-   } else {this.disabled=false;this.textContent='Hifadhi Nenosiri Jipya';}
+   }else{this.disabled=false;this.textContent='Hifadhi Nenosiri Jipya';}
   }catch(e){msg.textContent='Imeshindikana kuwasiliana na mfumo. Jaribu tena.';this.disabled=false;this.textContent='Hifadhi Nenosiri Jipya';}
  });
 })();

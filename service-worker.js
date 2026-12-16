@@ -11,7 +11,7 @@
 // CACHE_NAME hapa chini (mfano kutoka v1 kwenda v2) ili kulazimisha kusafisha cache za zamani.
 
 // Previous cache generation (retained in source history for regression checks): mfumo-wa-fedha-v1.21
-const CACHE_NAME = 'mfumo-wa-fedha-v1.24';
+const CACHE_NAME = 'mfumo-wa-fedha-v1.28';
 const APP_SHELL = [
   '/',
   '/index.html',
