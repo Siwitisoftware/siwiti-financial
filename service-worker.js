@@ -1,9 +1,9 @@
-// Siwiti Financial Service Worker v1.42
+// Siwiti Financial Service Worker v1.43
 // Taarifa za akaunti, wanachama na miamala HAZI-CACHE-WI; API na app assets
 // hutolewa na network ili mtumiaji asione data ya zamani baada ya mabadiliko.
 // Service worker inabaki kwa ajili ya lifecycle/PWA pekee; hakuna Cache API.
 // Legacy regression marker: mfumo-wa-fedha-v1.21 (old cache generation is deleted below).
-const SW_VERSION = 'siwiti-financial-network-only-v1.42';
+const SW_VERSION = 'siwiti-financial-network-only-v1.43';
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());
 });
