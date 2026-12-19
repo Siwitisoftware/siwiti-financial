@@ -1,5 +1,5 @@
 # SIWITI SOFTWARE FINANCIAL SYSTEM
-## Mfumo mkuu wa nyaraka — Toleo v59.46
+## Mfumo mkuu wa nyaraka — Toleo v59.48
 
 Huu ndio mwongozo mkuu wa mfumo mzima. Nyaraka za matoleo madogo na ripoti nyingi za zamani zimeondolewa kwenye kifurushi ili kubaki na sehemu moja ya kusomea.
 
@@ -105,3 +105,23 @@ Majaribio ya ndani hayawezi kuthibitisha peke yake kuwa deployment ya Netlify, D
 - Ongeza regression tests kwa kila bug iliyorekebishwa.
 - Ongeza toleo la Service Worker pale frontend assets zinapobadilika.
 - Ondoa nyaraka za zamani zinazorudia maelezo badala ya kuacha nakala nyingi zinazoweza kupingana. Sasisha mwongozo huu mmoja mkuu.
+
+
+## 12. WhatsApp preview branding — v59.47
+- Nembo/maandishi ya `SIWITI SOFTWARE` yameondolewa kabisa kwenye picha zote mbili za preview.
+- Picha za preview sasa ni za uchaguzi kwa ujumla, hazibebi chapa ya mtoa huduma wala jina la kikundi kingine.
+- Jina halisi la akaunti linaendelea kuingizwa moja kwa moja kwenye `og:title`, `twitter:title`, description na maandishi ya kushare kupitia metadata inayothibitishwa kwa token ya link husika.
+- Picha zenye jina la akaunti lililochorwa ndani yake hazitengenezwi kwa sasa: picha za JPEG ni static assets. Hii huepusha picha ya akaunti moja kuonekana kwa akaunti nyingine na huepusha kutegemea SVG/dynamic image endpoint ambayo WhatsApp crawler support yake si ya kuaminika kwa mazingira haya.
+- Hakuna mabadiliko kwenye kura, OTP, D1 schema, ruhusa au mchakato wa uchaguzi; mabadiliko yanahusu assets za preview na metadata ya kushare pekee.
+
+
+## 12. WhatsApp account-name resolution fix — v59.48
+Ukaguzi wa screenshot ya WhatsApp ulionyesha preview ikiangukia jina la akiba `KIKUNDI CHA WANACHAMA`. Chanzo kilikuwa Edge Function kutumia Worker root URL ilhali router ya Worker inakubali POST kwenye `/api`; hivyo metadata request ilipata 404 na fallback ikatumika.
+
+Marekebisho:
+- Edge Function sasa inaita `https://siwiti-financial-api.daxsystems-tz.workers.dev/api`, inayolingana na route halisi ya Worker.
+- Worker inasoma `Settings > Organization Name` kwanza, kisha `accounts.organization_name` kama fallback.
+- Thibitisha token ya uchaguzi/poll kabla ya kutoa jina la akaunti; jina linatoka kwenye account ID iliyofungamanishwa na token.
+- Picha za preview zina query version `v=59.48` ili WhatsApp/CDN isitumia URL ileile ya picha ya zamani.
+- `og:site_name` sasa inatumia jina la akaunti badala ya Siwiti Software.
+- Hakuna mabadiliko ya D1 schema, kura, OTP, fedha au ruhusa za uchaguzi.

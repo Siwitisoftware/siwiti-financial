@@ -1,0 +1,22 @@
+# Siwiti Financial v59.36 — SMS za Pongezi kwa Washindi wa Uchaguzi
+
+## Kilichoboreshwa
+- Mfumo hutuma SMS fupi ya pongezi baada ya uchaguzi kufungwa na matokeo ya mshindi wa kipekee kuthibitishwa.
+- Hakuna ujumbe unaotumwa kwa nafasi zenye sare ya kura au zisizo na kura.
+- SMS hutumwa kwenye namba halali iliyosajiliwa ya mshindi.
+- Sender ID huchaguliwa kwa kanuni ileile ya OTP: Sender ID Approved inayolingana na jina la akaunti hupewa kipaumbele; `Siwiti OTP` hutumika kama fallback ikiwa imeidhinishwa.
+- SMS huingia kwenye `sms_history` na matumizi hukatwa kupitia `sms_wallet_ledger` na kusawazishwa kwenye `sms_wallets`.
+- Jedwali `election_winner_sms` ni outbox yenye unique key ya akaunti/uchaguzi/nafasi. Huzuia kutuma pongezi mara mbili wakati matokeo yanapofunguliwa tena au finalizer inapoendeshwa kwa pamoja.
+- Hitilafu ya SMS haiwezi kuzuia au kurudisha nyuma matokeo ya uchaguzi. Ujumbe uliokubaliwa au ambao hali yake haijulikani haujarudiwi kiotomatiki; hitilafu iliyothibitishwa au salio lisilotosha inaweza kujaribiwa tena finalizer itakapoendeshwa tena.
+
+## Ujumbe
+`Hongera! Umeshinda nafasi ya [Nafasi] kwenye [Jina la Kikundi/Shirika].`
+
+## Deployment
+1. Sasisha frontend kama ilivyo kwenye kifurushi.
+2. Deploy Cloudflare Worker kutoka `cloudflare/`.
+3. Service Worker imepandishwa hadi v1.44.
+4. Hakuna D1 migration ya mkono; Worker huunda jedwali la outbox kwa `CREATE TABLE IF NOT EXISTS`.
+
+## Mipaka ya uthibitisho
+Majaribio ya kiotomatiki yanathibitisha mantiki, ulinzi wa kutuma mara moja, uelekezaji wa Sender ID, na kuandika historia/salio. Ufikaji wa SMS kwenye simu halisi unahitaji jaribio la production na provider.
