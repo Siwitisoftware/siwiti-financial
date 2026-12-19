@@ -1,5 +1,7 @@
-const SCRIPT_URL = "https://siwiti-financial-api.daxsystems-tz.workers.dev/api";
-const ELECTION_IMAGE = "https://financial.siwitisoftware.com/election-share-preview.jpg?v=404";
+// Worker root URL: this project deliberately does not use an /api route.
+const SCRIPT_URL = "https://siwiti-financial-api.daxsystems-tz.workers.dev";
+const OFFICIAL_IMAGE = "/official-election-preview.jpg";
+const PRELIMINARY_IMAGE = "/preliminary-election-preview.jpg";
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -31,12 +33,14 @@ export default async (request: Request, context: any) => {
   if (!isPreviewBot(userAgent)) return original;
 
   const url = new URL(request.url);
+  const preliminaryMatch = url.pathname.match(/^\/([a-f0-9]{32})\/(PM[a-f0-9]{24})\/(20\d{2})\/preliminary\/?$/i);
   const match = url.pathname.match(/^\/([a-f0-9]{16})\/(\d{1,13})\/(20\d{2})\/election\/?$/i);
-  if (!match) return original;
+  if (!match && !preliminaryMatch) return original;
 
-  const token = match[1].toLowerCase();
-  const electionNo = String(Number(match[2])).padStart(2, "0");
-  const year = match[3];
+  const isPreliminary = !!preliminaryMatch;
+  const token = (preliminaryMatch || match)![1].toLowerCase();
+  const electionNo = isPreliminary ? (preliminaryMatch as RegExpMatchArray)[2] : String(Number((match as RegExpMatchArray)[2])).padStart(2, "0");
+  const year = (preliminaryMatch || match)![3];
 
   let accountName = "";
   let electionYear = year;
@@ -48,7 +52,7 @@ export default async (request: Request, context: any) => {
       metadataResponse = await fetch(SCRIPT_URL, {
         method: "POST",
         headers: { "content-type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "electionShareMetaGet", electionToken: token, electionNo, electionYear: year }),
+        body: JSON.stringify({ action: "electionShareMetaGet", electionToken: token, ...(isPreliminary ? { pollId: electionNo } : { electionNo, electionYear: year }) }),
         redirect: "follow",
         signal: controller.signal
       });
@@ -63,16 +67,18 @@ export default async (request: Request, context: any) => {
       }
     }
   } catch (_metadataError) {
-    // If Apps Script is temporarily unavailable, still identify this as an election link.
+    // If metadata is temporarily unavailable, keep the correct election type and
+    // generic title; never infer or substitute another account's name.
   }
 
   // Never fall back to the generic Financial System title for a recognized election URL.
-  const title = accountName
-    ? `UCHAGUZI WA VIONGOZI - ${accountName}, ${electionYear}`
-    : `UCHAGUZI WA VIONGOZI, ${electionYear}`;
-  const description = accountName
-    ? `Kiungo rasmi cha kupiga kura na kuona matokeo ya uchaguzi wa viongozi wa ${accountName} kwa mwaka ${electionYear}.`
-    : `Kiungo rasmi cha kupiga kura na kuona matokeo ya uchaguzi wa viongozi kwa mwaka ${electionYear}.`;
+  const groupName = accountName || "KIKUNDI CHA WANACHAMA";
+  const title = isPreliminary
+    ? `KURA ZA MAONI KWA AJILI YA KUPATA WAGOMBEA - ${groupName}`
+    : `UCHAGUZI WA VIONGOZI - ${groupName}`;
+  const description = isPreliminary
+    ? `Kiungo rasmi cha kura za maoni kwa ajili ya kuchagua wagombea wa ${groupName}. Wanachama chagua wagombea kwa nafasi husika.`
+    : `Kiungo rasmi cha Uchaguzi wa Viongozi wa ${groupName}${electionYear ? ` kwa mwaka ${electionYear}` : ""}. Fungua kiungo hiki ili kupiga kura.`;
 
   try {
     const canonicalUrl = url.origin + url.pathname + url.search;
@@ -90,7 +96,7 @@ export default async (request: Request, context: any) => {
       ["name", "description"], ["property", "og:type"], ["property", "og:site_name"],
       ["property", "og:title"], ["property", "og:description"], ["property", "og:url"],
       ["property", "og:image"], ["property", "og:image:secure_url"], ["property", "og:image:type"],
-      ["property", "og:image:width"], ["property", "og:image:height"], ["property", "og:image:alt"],
+      ["property", "og:image:width"], ["property", "og:image:height"], ["property", "og:image:alt"], ["property", "og:locale"],
       ["name", "twitter:card"], ["name", "twitter:title"], ["name", "twitter:description"], ["name", "twitter:image"], ["name", "twitter:image:alt"]
     ] as const;
     for (const [attr, key] of managed) {
@@ -99,31 +105,36 @@ export default async (request: Request, context: any) => {
       html = html.replace(pattern, "");
     }
 
+    const imageUrl = new URL(isPreliminary ? PRELIMINARY_IMAGE : OFFICIAL_IMAGE, url.origin).toString();
+    const imageAlt = isPreliminary
+      ? "Picha ya Kura za Maoni kwa ajili ya kupata wagombea"
+      : "Picha ya Uchaguzi wa Viongozi";
     const tags = [
       `<meta name="description" content="${escapeHtml(description)}">`,
       `<meta property="og:type" content="website">`,
       `<meta property="og:site_name" content="Siwiti Software">`,
+      `<meta property="og:locale" content="sw_TZ">`,
       `<meta property="og:title" content="${escapeHtml(title)}">`,
       `<meta property="og:description" content="${escapeHtml(description)}">`,
       `<meta property="og:url" content="${escapeHtml(canonicalUrl)}">`,
-      `<meta property="og:image" content="${ELECTION_IMAGE}">`,
-      `<meta property="og:image:secure_url" content="${ELECTION_IMAGE}">`,
+      `<meta property="og:image" content="${imageUrl}">`,
+      `<meta property="og:image:secure_url" content="${imageUrl}">`,
       `<meta property="og:image:type" content="image/jpeg">`,
       `<meta property="og:image:width" content="1200">`,
       `<meta property="og:image:height" content="630">`,
-      `<meta property="og:image:alt" content="Nembo rasmi ya Uchaguzi wa Viongozi">`,
+      `<meta property="og:image:alt" content="${escapeHtml(imageAlt)}">`,
       `<meta name="twitter:card" content="summary_large_image">`,
       `<meta name="twitter:title" content="${escapeHtml(title)}">`,
       `<meta name="twitter:description" content="${escapeHtml(description)}">`,
-      `<meta name="twitter:image" content="${ELECTION_IMAGE}">`,
-      `<meta name="twitter:image:alt" content="Nembo rasmi ya Uchaguzi wa Viongozi">`
+      `<meta name="twitter:image" content="${imageUrl}">`,
+      `<meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}">`
     ].join("\n    ");
     html = html.replace(/<head([^>]*)>/i, `<head$1>\n    ${tags}`);
 
     const headers = new Headers(original.headers);
     ["content-length", "content-encoding", "content-md5", "etag", "last-modified", "accept-ranges"].forEach(name => headers.delete(name));
     headers.set("content-type", "text/html; charset=utf-8");
-    headers.set("cache-control", "private, no-store, max-age=0");
+    headers.set("cache-control", "public, max-age=300, s-maxage=300");
     headers.set("vary", "User-Agent");
     return new Response(html, { status: original.status, statusText: original.statusText, headers });
   } catch (_error) {
