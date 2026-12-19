@@ -1,7 +1,8 @@
-// Worker root URL: this project deliberately does not use an /api route.
-const SCRIPT_URL = "https://siwiti-financial-api.daxsystems-tz.workers.dev";
-const OFFICIAL_IMAGE = "/official-election-preview.jpg";
-const PRELIMINARY_IMAGE = "/preliminary-election-preview.jpg";
+// Worker API route verified against the deployed Worker router.
+const SCRIPT_URL = "https://siwiti-financial-api.daxsystems-tz.workers.dev/api";
+const PREVIEW_ASSET_VERSION = "59.48";
+const OFFICIAL_IMAGE = `/official-election-preview.jpg?v=${PREVIEW_ASSET_VERSION}`;
+const PRELIMINARY_IMAGE = `/preliminary-election-preview.jpg?v=${PREVIEW_ASSET_VERSION}`;
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -112,7 +113,7 @@ export default async (request: Request, context: any) => {
     const tags = [
       `<meta name="description" content="${escapeHtml(description)}">`,
       `<meta property="og:type" content="website">`,
-      `<meta property="og:site_name" content="Siwiti Software">`,
+      `<meta property="og:site_name" content="${escapeHtml(groupName)}">`,
       `<meta property="og:locale" content="sw_TZ">`,
       `<meta property="og:title" content="${escapeHtml(title)}">`,
       `<meta property="og:description" content="${escapeHtml(description)}">`,
