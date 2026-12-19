@@ -1,3 +1,6 @@
+/:token/:pollId/:year/preliminary  /index.html  200
+/:token/:pollId/:year/preliminary/  /index.html  200
 /reset-password  /reset-password.html  200
 /:electionNo/election  /index.html  200
+/:electionNo/election/  /index.html  200
 /*  /index.html  200
