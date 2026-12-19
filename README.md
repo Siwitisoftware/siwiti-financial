@@ -1,5 +1,5 @@
 # SIWITI SOFTWARE FINANCIAL SYSTEM
-## Mfumo mkuu wa nyaraka — Toleo v59.48
+## Mfumo mkuu wa nyaraka — Toleo v59.50
 
 Huu ndio mwongozo mkuu wa mfumo mzima. Nyaraka za matoleo madogo na ripoti nyingi za zamani zimeondolewa kwenye kifurushi ili kubaki na sehemu moja ya kusomea.
 
@@ -125,3 +125,37 @@ Marekebisho:
 - Picha za preview zina query version `v=59.48` ili WhatsApp/CDN isitumia URL ileile ya picha ya zamani.
 - `og:site_name` sasa inatumia jina la akaunti badala ya Siwiti Software.
 - Hakuna mabadiliko ya D1 schema, kura, OTP, fedha au ruhusa za uchaguzi.
+
+
+## 13. Ulinzi wa OTP na taarifa za mabadiliko ya wanachama — v59.49
+### OTP ya uchaguzi
+- Worker huunda `election_otp_identity_locks` kwa kila akaunti na kila namba ya uchaguzi/round.
+- Utambulisho unaolindwa ni Member ID, email na namba ya simu; thamani huhifadhiwa kama SHA-256 hash, si maandishi wazi.
+- Kabla ya kutuma OTP, Worker hukagua lock za utambulisho wote wa mwanachama. Kubadilisha namba ya simu hakufuti lock ya Member ID au email iliyotumika.
+- Lock huwekwa katika hali `PENDING` kabla ya kutuma na kuwa `SENT` baada ya provider kukubali SMS. Matokeo yasiyo na uhakika huhifadhi lock ili kuzuia OTP rudufu; kushindwa kwa provider kulikothibitishwa huachia lock ya jaribio hilo.
+- Lock ni ya election round husika ili mwanachama aweze kuthibitisha tena kwenye uchaguzi mwingine tofauti.
+
+### Taarifa za usalama za wanachama
+- Usajili wa mwanachama mmoja, usajili wa kundi na ufutaji wa mwanachama husababisha jaribio la SMS kwa wanachama hai wenye namba za simu.
+- SMS hizi hutumia provider na Sender ID zilizoidhinishwa (jina la akaunti linalolingana au MATOKEO).
+- Ujumbe huu wa usalama hupita ukaguzi wa salio la SMS la akaunti na haupunguzi wallet balance. Hii haibadilishi utaratibu wa kawaida wa SMS nyingine.
+- Ujumbe hutumwa kwa makundi ya concurrency ya wapokeaji 10 ili kuepuka kufurika kwa provider wakati wa bulk import.\n- Kushindwa kwa SMS hakurudishi nyuma usajili au ufutaji; matokeo ya jaribio yanarudishwa kama `securityAlert` kwenye majibu ya API.
+
+### Kura za maoni
+- Ukurasa wa kura za maoni una countdown ya sekunde inayotumia muda wa server.
+- Hali na matokeo hukaguliwa kiotomatiki kila sekunde 2.5 bila kuhitaji refresh; mabadiliko ya data yanahifadhi sehemu ambazo mwanachama alikuwa anaandika.
+- Kura iliyopokelewa huonyesha ujumbe wa mafanikio na uthibitisho wa SweetAlert; OTP iliyothibitishwa inaweza kutumika kwa nafasi nyingine ndani ya round hiyo.
+- Ukurasa hutumia upana wote wa simu na kompyuta bila max-width inayobana fomu.
+
+### Link ya kura za maoni
+- Kutengeneza link hakufungui ukurasa wa mpiga kura moja kwa moja.
+- Link huonekana kwenye orodha ya uchaguzi ikiwa na vitufe vya Nakili, Shiriki na Fungua kama uchaguzi mkuu.
+
+
+## 14. Ukaguzi wa election security window na full-screen preliminary UI — v59.50
+- SMS za taarifa za usalama za kuongeza/kufuta mwanachama sasa zinahitaji kipindi halali cha uchaguzi.
+- Kipindi huanza kwenye `opens_at` ya tangazo la mwisho lililochapishwa (au `created_at` ikiwa tangazo halikuweka muda wa kuanza).
+- Kipindi huendelea wakati wa maombi, kura za maoni, hatua ya kuandaa uchaguzi mkuu na uchaguzi mkuu wenyewe.
+- Baada ya poll kuhusishwa na uchaguzi rasmi, mwisho wa kipindi huchukuliwa kutoka `ends_at` ya metadata ya uchaguzi rasmi inayolingana na `announcementId`.
+- Baada ya `ends_at` kupita, broadcast inazimwa. Bila tangazo lililochapishwa au bila uthibitisho wa kipindi, mfumo haufanyi broadcast (fail-closed).
+- Ukurasa wa kura za maoni sasa hutumia viewport nzima (`100vw`), unaondoa `max-width` ya main content na una padding inayojirekebisha kwa simu/desktop; hakuna horizontal overflow inayokusudiwa.
