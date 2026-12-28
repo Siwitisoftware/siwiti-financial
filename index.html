@@ -2142,6 +2142,14 @@ html.siwiti-mobile-layout #overviewDashboard[data-account-type="savings_group"] 
 <style id="financial-premium-election-ui-v3921">
 .mp-election-link-card{background:linear-gradient(145deg,#fff 0%,#f8fbff 100%);border:1px solid #dce6f2;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 5px 18px rgba(16,40,75,.07)}.mp-election-link-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.mp-election-link-eyebrow{font-size:10px;letter-spacing:1.1px;font-weight:800;color:#64748b}.mp-election-link-head h4{margin:4px 0 0;font-size:17px;color:#172b4d}.mp-election-status{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#eef2f7;color:#475467;font-size:11px;font-weight:800;text-transform:uppercase}.mp-election-status-open{background:#e8f7ef;color:#147a45}.mp-election-status-scheduled{background:#fff5dc;color:#946200}.mp-election-status-finalized,.mp-election-status-ended{background:#edf2ff;color:#3449a5}.mp-election-status-rejected{background:#fff0ef;color:#b42318}.mp-election-link-help{font-size:13px;color:#667085;margin:12px 0}.mp-election-url-wrap{display:flex;align-items:flex-start;gap:10px;background:#f1f6fc;border:1px solid #dce7f4;border-radius:11px;padding:12px;min-width:0}.mp-election-url-wrap i{margin-top:3px;color:#52749a}.mp-election-url-wrap a{font-size:13px;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;color:#175cd3;text-decoration:none;font-weight:600}.mp-election-url-wrap a:hover{text-decoration:underline}.mp-election-link-actions,.mp-election-admin-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.mp-election-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 13px;border:1px solid transparent;border-radius:9px;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer;min-height:39px;box-sizing:border-box}.mp-election-btn-primary{background:#175cd3;color:#fff}.mp-election-btn-light{background:#fff;border-color:#d7e0eb;color:#344054}.mp-election-btn-warning{background:#fff8e8;border-color:#f2d28b;color:#875d08}.mp-election-extend{margin-top:15px;padding-top:13px;border-top:1px solid #e7edf4}.mp-election-extend label{display:block;font-size:12px;font-weight:700;color:#475467;margin-bottom:7px}.mp-election-extend-row{display:flex;gap:8px;flex-wrap:wrap}.mp-election-extend-row input{flex:1;min-width:180px;border:1px solid #cbd5e1;border-radius:9px;padding:10px;font:inherit;box-sizing:border-box}.financial-owner-confirm-popup{border-radius:18px!important;padding:22px!important}.financial-owner-confirm-title{font-size:21px!important;color:#172b4d!important}.financial-owner-confirm-input{border-radius:10px!important;border:1px solid #cbd5e1!important;box-shadow:none!important;font-size:16px!important}.financial-owner-confirm-accept{background:#175cd3!important;border-radius:9px!important;padding:11px 16px!important}.financial-owner-confirm-cancel{background:#eef2f6!important;color:#344054!important;border-radius:9px!important;padding:11px 16px!important}@media(max-width:480px){.mp-election-link-card{padding:13px;border-radius:13px}.mp-election-link-actions .mp-election-btn{flex:1 1 42%}.mp-election-extend-row{display:block}.mp-election-extend-row input,.mp-election-extend-row button{width:100%;margin:4px 0}}
 </style>
+<style id="financial-subscription-access-guard">
+#financialSubscriptionGuard .swal2-popup{border-radius:22px!important;padding:1.4rem!important;max-width:560px!important}
+#financialSubscriptionGuard .swal2-html-container{margin:0!important}
+.fin-sub-plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:16px 0}
+.fin-sub-plan-grid button{border:0;border-radius:12px;padding:13px 9px;background:linear-gradient(135deg,#0f766e,#0d9488);color:#fff;font-weight:800;font-size:13px;cursor:pointer}
+.fin-sub-logout{width:100%;border:1px solid #cbd5e1;border-radius:11px;padding:12px;background:#f8fafc;color:#334155;font-weight:800}
+@media(max-width:420px){.fin-sub-plan-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
   
@@ -5097,6 +5105,20 @@ function stopDashboardLiveSync() {
 }
 
 function fetchWithTimeout(url, options, timeoutMs) {
+      // While a subscription is expired, block ordinary dashboard API calls in the app layer.
+      // Keep only plan verification, payment initiation, public package pricing and logout available.
+      try {
+        if (planAccessLocked) {
+          const body = typeof options?.body === 'string' ? JSON.parse(options.body) : (options?.body || {});
+          const allowed = new Set(['getAccountPlanStatus','financialEasyPayInitiate','financialGetPublicPrices','logOwnerLogoutActivity']);
+          if (body && body.action && !allowed.has(String(body.action))) {
+            return Promise.reject(new Error('Muda wa matumizi umeisha. Kamilisha malipo ili kuendelea kutumia mfumo.'));
+          }
+        }
+      } catch (guardError) {
+        if (guardError instanceof SyntaxError) return Promise.reject(new Error('Ombi la mfumo halijasomeka.'));
+        return Promise.reject(guardError);
+      }
       timeoutMs = timeoutMs || 25000;
       const belongsToLiveRefresh = financialLiveRefreshInFlight;
       if (belongsToLiveRefresh) financialLivePendingRequests++;
@@ -5141,15 +5163,64 @@ function fetchWithTimeout(url, options, timeoutMs) {
     }
     
     let planExpiredAlertShowing = false;
+    let planExpiryTimer = null, planStatusCheckInFlight = false, planAccessLocked = false, planReminderShownFor = '';
+    function financialForceLogout() {
+      if(currentDbId)fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'logOwnerLogoutActivity',dbId:currentDbId,email:currentUserEmail,organizationName:currentOrganization})}).catch(()=>{});
+      stopDashboardLiveSync(); stopPlanStatusPolling();
+      if(planExpiryTimer){clearTimeout(planExpiryTimer);planExpiryTimer=null;}
+      localStorage.clear(); currentDbId=null;currentOrganization='';currentUserEmail='';currentMemberAccount=null;isViewingMemberAccount=false;
+      planAccessLocked=false;planPaymentFlowActive=false;planExpiredAlertShowing=false;try{Swal.close();}catch(_){}showLogin();
+    }
     function showPlanExpiredAlert() {
-      if (planExpiredAlertShowing) return; // usionekane mara kadhaa kwa wakati mmoja
-      planExpiredAlertShowing = true;
-      Swal.fire({
-        title: 'Muda wa Matumizi Umeisha',
-        html: '<p>Muda wa matumizi ya bure (au Plan yako) umeisha. Shughuli za msingi (Wanachama, Miamala, Mikopo) hazitafanya kazi mpaka malipo yafanyike.</p><p style="font-size:13px; color:#888;">Wasiliana na msimamizi wa mfumo kufanya malipo na kuendelea kutumia mfumo.</p>',
-        icon: 'warning',
-        confirmButtonText: 'Nimeelewa'
-      }).then(() => { planExpiredAlertShowing = false; });
+      if(planExpiredAlertShowing||!currentDbId||planPaymentFlowActive)return;
+      planExpiredAlertShowing=true;planAccessLocked=true;
+      const html='<div style="text-align:center;color:#475569"><div style="font-size:42px;color:#dc2626;margin:4px 0 10px"><i class="fas fa-lock"></i></div><h3 style="margin:0 0 8px;color:#172554">Muda wa matumizi umeisha</h3><p style="font-size:14px;line-height:1.65;margin:0">Ili kuendelea kutumia mfumo, tafadhali chagua kifurushi na ukamilishe malipo. Mfumo utafunguka wenyewe baada ya malipo kuthibitishwa.</p><div class="fin-sub-plan-grid"><button onclick="financialSubscriptionPayFromLock(\'MONTH_1\')">Mwezi 1</button><button onclick="financialSubscriptionPayFromLock(\'MONTH_3\')">Miezi 3</button><button onclick="financialSubscriptionPayFromLock(\'MONTH_6\')">Miezi 6</button><button onclick="financialSubscriptionPayFromLock(\'YEAR_1\')">Mwaka 1</button></div><button class="fin-sub-logout" onclick="financialForceLogout()">Toka kwenye mfumo</button><p style="font-size:11px;color:#94a3b8;margin:12px 0 0">Huduma zitafunguliwa mara tu malipo yatakapothibitishwa.</p></div>';
+      Swal.fire({title:'',html,showConfirmButton:false,showCancelButton:false,allowOutsideClick:false,allowEscapeKey:false,showCloseButton:false,backdrop:'rgba(8,15,40,.88)',customClass:{container:'financialSubscriptionGuard',popup:'financial-subscription-lock-popup'},didOpen:()=>{const c=document.querySelector('.swal2-container');if(c)c.id='financialSubscriptionGuard';}}).then(()=>{planExpiredAlertShowing=false;});
+    }
+    function financialSubscriptionPayFromLock(code){if(planAccessLocked&&!planPaymentFlowActive)financialEasyPayStart(code);}
+    function showPlanExpiryReminder(data){
+      const expiry=Date.parse(data.expiryDate||'');
+      if(!Number.isFinite(expiry)||planReminderModalShowing||planAccessLocked||planPaymentFlowActive)return;
+      const days=Math.ceil((expiry-Date.now())/86400000);
+      if(days<0||days>5)return;
+      if(Swal.isVisible && Swal.isVisible())return;
+      planReminderModalShowing=true;
+      Swal.fire({icon:'warning',title:'Kumbusho la muda wa matumizi',html:'<p style="font-size:15px;line-height:1.65">Habari! Muda wa matumizi ya akaunti yako unakaribia kuisha. <b style="color:#b45309">'+(days===0?'Unaisha leo':('Zimebaki siku '+days))+'</b>.</p><p style="font-size:13px;color:#64748b">Tafadhali panga kufanya malipo mapema ili huduma zako zisiingiliwe.</p>',confirmButtonText:'Nimeelewa',showCancelButton:true,cancelButtonText:'Lipa sasa',allowOutsideClick:true,allowEscapeKey:true}).then(r=>{planReminderModalShowing=false;if(r.isDismissed&&r.dismiss==='cancel')financialEasyPayStart('MONTH_1');}).catch(()=>{planReminderModalShowing=false;});
+    }
+    function schedulePlanExpiryReminders(data){
+      const expiry=Date.parse(data?.expiryDate||'');
+      if(!Number.isFinite(expiry)||expiry<=Date.now()||expiry-Date.now()>5*86400000){
+        if(planReminderInterval){clearInterval(planReminderInterval);planReminderInterval=null;}
+        planReminderScheduleKey='';return;
+      }
+      const scheduleKey=String(currentDbId||'')+'|'+String(data.expiryDate||'');
+      if(planReminderInterval&&planReminderScheduleKey===scheduleKey)return;
+      if(planReminderInterval)clearInterval(planReminderInterval);
+      planReminderScheduleKey=scheduleKey;
+      showPlanExpiryReminder(data);
+      planReminderInterval=setInterval(()=>{
+        if(!currentDbId||document.hidden||!navigator.onLine||planAccessLocked||planPaymentFlowActive)return;
+        const remaining=Date.parse(lastKnownPlanState?.expiryDate||'')-Date.now();
+        if(remaining<=0){checkFinancialPlanNow();return;}
+        if(remaining<=5*86400000)showPlanExpiryReminder({expiryDate:lastKnownPlanState.expiryDate});
+        else {clearInterval(planReminderInterval);planReminderInterval=null;}
+      },300000);
+    }
+    function applyFinancialPlanState(data){
+      if(!data||data.status!=='success')return;
+      const active=!!data.active;
+      lastKnownPlanState={active,expiryDate:String(data.expiryDate||''),planType:String(data.planType||'')};
+      if(planExpiryTimer){clearTimeout(planExpiryTimer);planExpiryTimer=null;}
+      if(active){
+        if(planAccessLocked||planPaymentFlowActive){planAccessLocked=false;planPaymentFlowActive=false;planExpiredAlertShowing=false;if(planReminderInterval){clearInterval(planReminderInterval);planReminderInterval=null;}Swal.close();Notiflix.Notify.success('Malipo yamethibitishwa. Mfumo umefunguliwa.');}
+        schedulePlanExpiryReminders(data);
+        const exp=Date.parse(data.expiryDate||'');if(Number.isFinite(exp))planExpiryTimer=setTimeout(checkFinancialPlanNow,Math.max(0,exp-Date.now()+50));
+      } else {if(planReminderInterval){clearInterval(planReminderInterval);planReminderInterval=null;}planReminderScheduleKey='';if(!planPaymentFlowActive)showPlanExpiredAlert();}
+      if(document.getElementById('planStatusContent'))renderPlanStatusFromData(data);
+    }
+    function checkFinancialPlanNow(){
+      if(!currentDbId||planStatusCheckInFlight)return Promise.resolve();planStatusCheckInFlight=true;
+      return fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'getAccountPlanStatus',dbId:currentDbId,sessionToken:financialOwnerPaymentSessionToken()})},15000).then(r=>r.json()).then(applyFinancialPlanState).catch(()=>{}).finally(()=>{planStatusCheckInFlight=false;});
     }
     let currentDbId = null;
     let currentOrganization = '';
@@ -5841,7 +5912,7 @@ function renderDeveloperAccounts() {
         planLabel = 'Unlimited (Bila Kikomo)';
       } else if (acc.planExpiry) {
         const expiryStr = new Date(acc.planExpiry).toLocaleDateString('sw-TZ');
-        const msRemaining = acc.planExpiry - new Date().getTime();
+        const msRemaining = new Date(acc.planExpiry).getTime() - Date.now();
         planLabel = acc.planActive
           ? 'Hai mpaka ' + expiryStr + ' (' + formatTimeRemaining(msRemaining) + ')'
           : 'Imeisha - ' + expiryStr;
@@ -6370,7 +6441,7 @@ function developerGrantPlanTimeUI(dbId, orgName) {
           Swal.showValidationMessage('Tafadhali chagua tarehe');
           return false;
         }
-        payload.customDate = customDate;
+        payload.customDate = customDate; payload.expiryDate = customDate;
       } else if (unit === 'offer') {
         const offerAmount = document.getElementById('devPlanOfferAmount').value;
         const offerUnit = document.getElementById('devPlanOfferUnit').value;
@@ -6378,15 +6449,15 @@ function developerGrantPlanTimeUI(dbId, orgName) {
           Swal.showValidationMessage('Tafadhali weka kiasi cha muda wa Ofa');
           return false;
         }
-        payload.offerAmount = offerAmount;
-        payload.offerUnit = offerUnit;
+        payload.offerAmount = Number(offerAmount); payload.amount = Number(offerAmount);
+        payload.offerUnit = offerUnit; payload.durationUnit = offerUnit;
       } else if (unit !== 'unlimited') {
         const amount = document.getElementById('devPlanAmount').value;
         if (!amount || amount <= 0) {
           Swal.showValidationMessage('Tafadhali weka kiasi');
           return false;
         }
-        payload.amount = amount;
+        payload.amount = Number(amount);
       }
       
       return payload;
@@ -9045,6 +9116,7 @@ function showMainDashboard() {
   // Msimamizi papo hapo endapo Developer amebadilisha muda wake, popote
   // alipo kwenye "dashboard" (siyo "Settings" tab pekee)
   startPlanStatusPolling();
+  checkFinancialPlanNow();
   
   // Update organization name and email
   document.getElementById('organizationName').textContent = currentOrganization;
@@ -9890,42 +9962,8 @@ function showDashboard(dashboard) {
 
 // Modify logout function to reset view state
 function logout() {
-  Notiflix.Confirm.show(
-    'Thibitisha',
-    'Una uhakika unataka kutoka?',
-    'Ndio',
-    'Hapana',
-    function() {
-      // Item 2: Rekodi "Ametoka" (Logout) KABLA ya kufuta "localStorage"
-      if (currentDbId) {
-        fetchWithTimeout(SCRIPT_URL, {
-          method: 'POST',
-          body: JSON.stringify({
-            action: 'logOwnerLogoutActivity',
-            dbId: currentDbId,
-            email: currentUserEmail,
-            organizationName: currentOrganization
-          })
-        }).catch(() => {});
-      }
-      
-      stopDashboardLiveSync();
-      localStorage.clear();
-      currentDbId = null;
-      currentOrganization = '';
-      currentUserEmail = '';
-      currentMemberAccount = null;
-      isViewingMemberAccount = false;
-      stopPlanStatusPolling();
-      
-      Notiflix.Notify.success('Umefanikiwa kutoka');
-      showLogin();
-    }
-  );
-}
-    
-    
-function loadRecentTransactionsSilently() {
+  Notiflix.Confirm.show('Thibitisha','Una uhakika unataka kutoka?','Ndio','Hapana',function(){financialForceLogout();Notiflix.Notify.success('Umefanikiwa kutoka');});
+}function loadRecentTransactionsSilently() {
   fetchWithTimeout(SCRIPT_URL, {
     method: 'POST',
     body: JSON.stringify({
@@ -16448,115 +16486,51 @@ function formatTimeRemaining(msRemaining) {
 // Msimamizi PAPO HAPO, bila kusubiri "refresh" ya ukurasa. Inafanya kazi hata
 // endapo Msimamizi hayupo kwenye "Settings" tab - itamjulisha popote alipo.
 let planPollingInterval = null;
+let planReminderInterval = null;
+let planReminderScheduleKey = '';
+let planPaymentFlowActive = false;
+let planReminderModalShowing = false;
 let lastKnownPlanState = null; // {active, expiryDate, planType} - kwa kulinganisha
+
+function financialOwnerPaymentSessionToken() { return String(localStorage.getItem('financialSessionToken') || ''); }
 
 function financialEasyPayStart(packageCode) {
   const packageNames = window.financialPackageNames || { MONTH_1: 'Mwezi 1', MONTH_3: 'Miezi 3', MONTH_6: 'Miezi 6', YEAR_1: 'Mwaka 1' };
   if (!currentDbId || !currentUserEmail) { Notiflix.Notify.failure('Ingia kwenye akaunti yako kwanza.'); return; }
-  Swal.fire({
-    title: 'Thibitisha Malipo',
-    html: '<div style="text-align:left;font-size:14px;margin-bottom:10px;"><b>Kifurushi:</b> ' + packageNames[packageCode] + '</div>' +
-      '<input id="finPayPhone" class="swal2-input" placeholder="Namba ya simu 07XXXXXXXX" inputmode="tel">',
-    confirmButtonText: 'Endelea Kulipa', cancelButtonText: 'Ghairi', showCancelButton: true, focusConfirm: false,
-    preConfirm: () => {
-      const phone = document.getElementById('finPayPhone').value.trim();
-      if (!/^0[67][0-9]{8}$|^255[67][0-9]{8}$/.test(phone.replace(/[\s()+.-]/g,''))) { Swal.showValidationMessage('Weka namba sahihi ya simu.'); return false; }
-      return { phone };
-    }
-  }).then(result => {
-    if (!result.isConfirmed) return;
-    const requestId = 'FIN-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(36).slice(2)));
+  if (planPaymentFlowActive) return;
+  planPaymentFlowActive = true;
+  const reopenLock = () => { planPaymentFlowActive=false; if(planAccessLocked&&currentDbId)setTimeout(showPlanExpiredAlert,250); };
+  Swal.fire({title:'Thibitisha Malipo',html:'<div style="text-align:left;font-size:14px;margin-bottom:10px;"><b>Kifurushi:</b> '+packageNames[packageCode]+'</div><input id="finPayPhone" class="swal2-input" placeholder="Namba ya simu 07XXXXXXXX" inputmode="tel">',confirmButtonText:'Endelea Kulipa',cancelButtonText:'Ghairi',showCancelButton:true,focusConfirm:false,allowOutsideClick:false,allowEscapeKey:false,preConfirm:()=>{const phone=document.getElementById('finPayPhone').value.trim();if(!/^0[67][0-9]{8}$|^255[67][0-9]{8}$/.test(phone.replace(/[\s()+.-]/g,''))){Swal.showValidationMessage('Weka namba sahihi ya simu.');return false;}return {phone};}}).then(result=>{
+    if(!result.isConfirmed){reopenLock();return;}
+    const requestId='FIN-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():(Date.now()+'-'+Math.random().toString(36).slice(2)));
     Notiflix.Loading.standard('Inaandaa ombi la malipo...');
-    // Read the plan before initiating payment so a confirmed extension/change is detectable.
-    fetchWithTimeout(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'getAccountPlanStatus', dbId: currentDbId }) }, 20000)
-      .then(r => r.json()).catch(() => null).then(before => fetchWithTimeout(SCRIPT_URL, { method: 'POST', body: JSON.stringify({
-        action: 'financialEasyPayInitiate', dbId: currentDbId, email: currentUserEmail,
-        packageCode: packageCode, phone: result.value.phone, requestId: requestId
-      }) }, 40000).then(r => r.json()).then(data => {
-        Notiflix.Loading.remove();
-        if (data.status === 'success') {
-          Swal.fire({ icon: 'info', title: 'Ombi la Malipo Limetumwa',
-            html: '<p>Thibitisha malipo kwenye simu yako.</p><p><b>Kiasi:</b> TSh ' + Number(data.amount || 0).toLocaleString('en-US') + '</p><p><b>Reference:</b> ' + String(data.reference || data.merchantReference || '') + '</p><p style="font-size:13px;color:#64748b;">Mfumo utasasisha kifurushi chako mara tu malipo yatakapothibitishwa.</p><div id="finPlanPaymentState" style="margin-top:12px;color:#2563eb">Inasubiri uthibitisho wa malipo...</div>',
-            confirmButtonText: 'Sawa' });
-          financialPollPlanPurchase(before);
-        } else {
-          Swal.fire({ icon: 'error', title: 'Malipo Hayajaanzishwa', text: data.message || 'Imeshindikana kuanzisha malipo.' });
-        }
-      })).catch(err => { Notiflix.Loading.remove(); Swal.fire({ icon: 'error', title: 'Hitilafu ya Mtandao', text: err.message || 'Jaribu tena baada ya kuthibitisha hali ya ombi.' }); });
-  });
+    fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'getAccountPlanStatus',dbId:currentDbId,sessionToken:financialOwnerPaymentSessionToken()})},20000).then(r=>r.json()).catch(()=>null).then(before=>fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'financialEasyPayInitiate',dbId:currentDbId,email:currentUserEmail,sessionToken:financialOwnerPaymentSessionToken(),packageCode:packageCode,phone:result.value.phone,requestId:requestId})},40000).then(r=>r.json()).then(data=>{
+      Notiflix.Loading.remove();
+      if(data.status==='success'){
+        Swal.fire({icon:'info',title:'Ombi la Malipo Limetumwa',html:'<p>Thibitisha malipo kwenye simu yako.</p><p><b>Kiasi:</b> TSh '+Number(data.amount||0).toLocaleString('en-US')+'</p><p><b>Reference:</b> '+String(data.reference||data.merchantReference||'')+'</p><p style="font-size:13px;color:#64748b;">Mfumo utafunguka mara tu malipo yatakapothibitishwa.</p><div id="finPlanPaymentState" style="margin-top:12px;color:#2563eb">Inasubiri uthibitisho wa malipo...</div>',confirmButtonText:'Sawa',allowOutsideClick:false,allowEscapeKey:false});
+        financialPollPlanPurchase(before);
+      } else {planPaymentFlowActive=false;Swal.fire({icon:'error',title:'Malipo Hayajaanzishwa',text:data.message||'Imeshindikana kuanzisha malipo.'}).then(()=>{if(planAccessLocked)showPlanExpiredAlert();});}
+    })).catch(err=>{Notiflix.Loading.remove();planPaymentFlowActive=false;Swal.fire({icon:'error',title:'Hitilafu ya Mtandao',text:err.message||'Jaribu tena baada ya kuthibitisha hali ya ombi.'}).then(()=>{if(planAccessLocked)showPlanExpiredAlert();});});
+  }).catch(reopenLock);
 }
 
 function financialPollPlanPurchase(before) {
-  const started = Date.now(), maxWait = 240000;
-  const baseline = before && before.status === 'success' ? before : null;
-  function changed(now) {
-    if (!now || now.status !== 'success') return false;
-    if (!baseline) return !!now.active;
-    return String(now.expiryDate || '') !== String(baseline.expiryDate || '') ||
-      String(now.planType || '') !== String(baseline.planType || '') ||
-      Boolean(now.active) !== Boolean(baseline.active);
+  const started=Date.now(),maxWait=240000,baseline=before&&before.status==='success'?before:null;
+  function changed(now){if(!now||now.status!=='success')return false;if(!baseline)return !!now.active;return String(now.expiryDate||'')!==String(baseline.expiryDate||'')||String(now.planType||'')!==String(baseline.planType||'')||Boolean(now.active)!==Boolean(baseline.active);}
+  function check(){
+    if(!currentDbId){planPaymentFlowActive=false;return;}
+    fetchWithTimeout(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'getAccountPlanStatus',dbId:currentDbId,sessionToken:financialOwnerPaymentSessionToken()})},15000).then(r=>r.json()).then(now=>{
+      if(changed(now)){planPaymentFlowActive=false;applyFinancialPlanState(now);const state=document.getElementById('finPlanPaymentState');if(state)state.textContent='Malipo yamethibitishwa. Mfumo umefunguliwa.';return;}
+      if(Date.now()-started<maxWait)setTimeout(check,3000);else{planPaymentFlowActive=false;const state=document.getElementById('finPlanPaymentState');if(state)state.textContent='Uthibitisho bado haujapokelewa. Mfumo utaendelea kufungwa hadi uthibitisho rasmi ufike.';if(planAccessLocked)setTimeout(showPlanExpiredAlert,500);}
+    }).catch(()=>{if(Date.now()-started<maxWait)setTimeout(check,5000);else{planPaymentFlowActive=false;if(planAccessLocked)setTimeout(showPlanExpiredAlert,500);}});
   }
-  function check() {
-    if (!currentDbId) return;
-    fetchWithTimeout(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'getAccountPlanStatus', dbId: currentDbId }) }, 15000)
-      .then(r => r.json()).then(now => {
-        if (changed(now)) {
-          const state = document.getElementById('finPlanPaymentState');
-          if (state) state.textContent = 'Malipo yamethibitishwa. Kifurushi chako kimesasishwa; mfumo unahuisha taarifa...';
-          if (typeof loadPlanStatus === 'function') { try { loadPlanStatus(); } catch (_) {} }
-          setTimeout(() => window.location.reload(), 900);
-          return;
-        }
-        if (Date.now() - started < maxWait) setTimeout(check, 3000);
-        else { const state = document.getElementById('finPlanPaymentState'); if (state) state.textContent = 'Uthibitisho bado haujapokelewa. Mfumo utaonyesha kifurushi kipya baada ya uthibitisho rasmi; unaweza kuendelea kutumia ukurasa huu.'; }
-      }).catch(() => { if (Date.now() - started < maxWait) setTimeout(check, 5000); });
-  }
-  setTimeout(check, 2500);
+  setTimeout(check,2500);
 }
 
 function startPlanStatusPolling() {
-  if (planPollingInterval) return; // tayari inaendesha - usianze mara mbili
-  if (!currentDbId) return;
-  
-  planPollingInterval = setInterval(() => {
-    if (!currentDbId) return; // Msimamizi ametoka - acha "polling"
-    
-    fetchWithTimeout(SCRIPT_URL, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'getAccountPlanStatus', dbId: currentDbId })
-    })
-    .then(res => res.json())
-    .then(data => {
-      if (data.status !== 'success') return; // kimya - usimsumbue kwa hitilafu ya "background"
-      
-      const newState = { active: data.active, expiryDate: data.expiryDate, planType: data.planType };
-      
-      if (lastKnownPlanState !== null) {
-        const changed = lastKnownPlanState.active !== newState.active
-          || lastKnownPlanState.expiryDate !== newState.expiryDate
-          || lastKnownPlanState.planType !== newState.planType;
-        
-        if (changed) {
-          // Item 1: Mabadiliko yamegundulika - onesha kwa Msimamizi PAPO HAPO
-          if (!lastKnownPlanState.active && newState.active) {
-            Notiflix.Notify.success('Muda wa matumizi umeongezwa! Sasa unaweza kuendelea kutumia mfumo.');
-          } else if (lastKnownPlanState.active && !newState.active) {
-            showPlanExpiredAlert();
-          } else if (newState.active) {
-            Notiflix.Notify.info('Plan yako imesasishwa na Msimamizi wa Mfumo.');
-          }
-          
-          // Sasisha kadi ya "Settings" PAPO HAPO endapo iko wazi kwa sasa
-          if (document.getElementById('planStatusContent')) {
-            renderPlanStatusFromData(data);
-          }
-        }
-      }
-      
-      lastKnownPlanState = newState;
-    })
-    .catch(() => {}); // kimya kabisa - usisumbue kwa hitilafu ya mtandao ya "background"
-  }, 3000); // sekunde 3
+  if(planPollingInterval||!currentDbId)return;
+  checkFinancialPlanNow();
+  planPollingInterval=setInterval(()=>{if(currentDbId&&!document.hidden&&navigator.onLine)checkFinancialPlanNow();},5000);
 }
 
 function stopPlanStatusPolling() {
@@ -16565,6 +16539,10 @@ function stopPlanStatusPolling() {
     planPollingInterval = null;
   }
   lastKnownPlanState = null;
+  if(planExpiryTimer){clearTimeout(planExpiryTimer);planExpiryTimer=null;}
+  if(planReminderInterval){clearInterval(planReminderInterval);planReminderInterval=null;}
+  planReminderScheduleKey='';
+  planStatusCheckInFlight=false;
 }
 
 function loadPlanStatus() {
@@ -16602,7 +16580,7 @@ function loadPlanStatus() {
       console.error('Plan API rejected request:', data);
       return;
     }
-    lastKnownPlanState = { active: data.active, expiryDate: data.expiryDate, planType: data.planType };
+    applyFinancialPlanState(data);
     renderPlanStatusFromData(data);
   })
   .catch(err => {
