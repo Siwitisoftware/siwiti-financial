@@ -12171,6 +12171,7 @@ function submitMultipleOrgTransactionsSequentially(transactionsList, index, tall
     clearAdditionalCategoryRows();
     hideAddTransactionForm();
     loadTransactions();
+    if (currentAccountType === 'organization') { loadMembers(); checkAllMembersStatusSilently(); }
     if (!document.getElementById('overviewDashboard').classList.contains('hidden')) {
       loadOverview();
     }
@@ -12295,6 +12296,7 @@ function submitMultipleOrgTransactionsSequentially(transactionsList, index, tall
       Notiflix.Notify.success(message);
       hideAddTransactionForm();
       loadTransactions();
+      if (currentAccountType === 'organization') { loadMembers(); checkAllMembersStatusSilently(); }
       
       if (!document.getElementById('overviewDashboard').classList.contains('hidden')) {
         loadOverview();
@@ -13949,6 +13951,7 @@ function showQuickNotification(message, type = 'success') {
           Swal.close();
           showQuickNotification(data.message);
           loadTransactions();
+          if (currentAccountType === 'organization') { loadMembers(); checkAllMembersStatusSilently(); }
           
           if (!document.getElementById('overviewDashboard').classList.contains('hidden')) {
             loadOverview();
